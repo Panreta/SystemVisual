@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>System Visual</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #F2F4F7; --surface: #FFFFFF; --ink: #17202B; --muted: #5A6577; --line: #D3DAE3; --req: #2E6CB0;
+  --f-display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0E131A; --surface: #151C26; --ink: #E5EAF1; --muted: #93A0B3; --line: #2A3543; --req: #6EA6E6; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--f-body);
+  padding: 48px max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px)); }
+main { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+.eyebrow { font: 500 12px var(--f-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+h1 { font: 700 clamp(32px, 6vw, 48px)/1.05 var(--f-display); margin: 6px 0 10px; letter-spacing: -0.01em; }
+p { margin: 0; color: var(--muted); max-width: 62ch; }
+ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+a.item { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; color: var(--ink); text-decoration: none; }
+a.item:hover, a.item:focus-visible { border-color: var(--req); outline: none; }
+a.item strong { font: 700 19px var(--f-display); }
+a.item span { font: 400 13px var(--f-mono); color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="eyebrow">System design, made interactive</span>
+    <h1>System Visual</h1>
+    <p>Interactive stories for system design concepts. Change the numbers, send traffic and watch what happens.</p>
+  </header>
+  <ul>
+    <li><a class="item" href="rate-limiter/"><strong>Rate Limiter Playground</strong><span>token bucket · leaking bucket · window counters</span></a></li>
+  </ul>
+</main>
+</body>
+</html>

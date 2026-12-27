@@ -1,0 +1,1048 @@
+<!doctype html><html lang="en"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body><!--page-start--><title>Rate Limiter Playground</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+/* Layout: story chapters on top, a live wire diagram (client → limiter → servers) as the stage, settings + responses side by side, traffic history at the bottom. */
+:root {
+  --bg: #F2F4F7;
+  --surface: #FFFFFF;
+  --surface-2: #E9EDF2;
+  --ink: #17202B;
+  --muted: #5A6577;
+  --line: #D3DAE3;
+  --req: #2E6CB0;
+  --ok: #2B9653;
+  --bad: #D2382A;
+  --wait: #B97C0A;
+  --tint: rgba(46,108,176,.10);
+  --f-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E131A; --surface: #151C26; --surface-2: #1C2531; --ink: #E5EAF1; --muted: #93A0B3;
+    --line: #2A3543; --req: #6EA6E6; --ok: #4CC47B; --bad: #FF6A5C; --wait: #E8B24B;
+    --tint: rgba(110,166,230,.13); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E131A; --surface: #151C26; --surface-2: #1C2531; --ink: #E5EAF1; --muted: #93A0B3;
+  --line: #2A3543; --req: #6EA6E6; --ok: #4CC47B; --bad: #FF6A5C; --wait: #E8B24B;
+  --tint: rgba(110,166,230,.13); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 48px;
+}
+.wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1, h2, h3 { font-family: var(--f-display); margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.05; }
+h2 { font-size: 19px; }
+h3 { font-size: 16px; }
+p { margin: 0; }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.lede { max-width: 66ch; color: var(--muted); font-size: 16px; }
+header { display: flex; flex-direction: column; gap: 10px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+.card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.mono { font-family: var(--f-mono); }
+.muted { color: var(--muted); }
+
+/* Story */
+.chapters { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 6px; margin-bottom: 14px; }
+.chap {
+  font: inherit; text-align: left; cursor: pointer; background: var(--surface-2); color: var(--ink);
+  border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.chap .n { font-family: var(--f-mono); font-size: 11px; color: var(--muted); }
+.chap .t { font-size: 13px; font-weight: 600; line-height: 1.25; }
+.chap:hover { border-color: var(--line); }
+.chap[aria-pressed="true"] { background: var(--tint); border-color: var(--req); }
+.chap:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--req); outline-offset: 2px; }
+.story { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,1fr); gap: 18px; align-items: start; }
+.story-text { display: flex; flex-direction: column; gap: 8px; max-width: 68ch; }
+.try { background: var(--surface-2); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.try .label { font-family: var(--f-mono); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--req); font-weight: 600; }
+
+/* Buttons & controls */
+button.btn {
+  font: 500 14px/1 var(--f-body); cursor: pointer; border-radius: 7px; padding: 10px 14px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+}
+button.btn:hover { border-color: var(--muted); }
+button.btn.primary { background: var(--req); border-color: var(--req); color: var(--surface); }
+button.btn.primary:hover { filter: brightness(1.08); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 12px; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.slider { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 200px; }
+.slider-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.slider-top output { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-weight: 500; }
+input[type="range"] { width: 100%; accent-color: var(--req); }
+.toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.toggle input { accent-color: var(--req); }
+
+.stage-wrap { position: relative; }
+canvas { display: block; width: 100%; }
+#stage { height: 300px; border-radius: 8px; background: var(--bg); }
+
+.grid2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 20px; }
+.seg { display: flex; flex-wrap: wrap; gap: 4px; background: var(--surface-2); padding: 4px; border-radius: 8px; margin-bottom: 14px; }
+.seg button {
+  font: 500 13px/1 var(--f-body); flex: 1 1 auto; cursor: pointer; border: 0; border-radius: 6px; padding: 8px 10px;
+  background: transparent; color: var(--muted);
+}
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.sliders { display: flex; flex-wrap: wrap; gap: 14px 20px; margin-bottom: 12px; }
+.algo-desc { font-size: 14px; color: var(--muted); margin-bottom: 12px; max-width: 62ch; }
+.algo-refs { font-size: 13px; margin: -4px 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--tint); color: var(--ink); }
+.algo-refs a { color: var(--req); font-weight: 600; }
+.algo-refs .src { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.editbar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 8px 14px; font-size: 13px; color: var(--muted);
+}
+.editbar.on { border-color: var(--req); box-shadow: 0 4px 16px rgba(0,0,0,.12); }
+.editbar .btn { padding: 8px 12px; }
+.editing [data-k] { outline: 1.5px dashed var(--req); outline-offset: 3px; border-radius: 3px; cursor: text; }
+.editing [data-k]:focus { outline-style: solid; background: var(--tint); }
+#inspector { height: 140px; border-radius: 8px; background: var(--bg); }
+
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; margin-bottom: 14px; }
+.stat { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.stat .k { font-size: 12px; color: var(--muted); }
+.stat .v { font-family: var(--f-mono); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat.ok .v { color: var(--ok); }
+.stat.bad .v { color: var(--bad); }
+
+.http { font-family: var(--f-mono); font-size: 12.5px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; overflow-x: auto; white-space: pre; line-height: 1.6; min-height: 108px; }
+.http .s-ok { color: var(--ok); font-weight: 600; }
+.http .s-bad { color: var(--bad); font-weight: 600; }
+.http .h { color: var(--muted); }
+
+#log { list-style: none; margin: 0; padding: 0; font-family: var(--f-mono); font-size: 12.5px; max-height: 172px; overflow-y: auto; border-top: 1px solid var(--line); }
+#log li { display: grid; grid-template-columns: 52px 46px minmax(0,1fr); gap: 8px; padding: 5px 2px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+#log li .code-ok { color: var(--ok); font-weight: 600; }
+#log li .code-bad { color: var(--bad); font-weight: 600; }
+#log li .info { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#log .empty { display: block; color: var(--muted); font-family: var(--f-body); padding: 10px 2px; }
+#chart { height: 130px; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+
+@media (max-width: 860px) {
+  .story, .grid2 { grid-template-columns: minmax(0,1fr); }
+  .chapters { grid-template-columns: repeat(3, minmax(0,1fr)); }
+}
+@media (max-width: 480px) {
+  .chapters { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  #stage { height: 260px; }
+}
+</style>
+
+<div class="wrap">
+  <div class="editbar" id="editbar" hidden="">
+    <span class="edit-msg" id="edit-msg">You can change the words on this page.</span>
+    <div class="btn-row">
+      <button class="btn" id="edit-toggle" type="button">Edit text</button>
+      <button class="btn" id="edit-cancel" type="button" hidden="">Cancel</button>
+      <button class="btn primary" id="edit-save" type="button" hidden="">Save changes</button>
+    </div>
+  </div>
+  <header>
+    <span class="eyebrow" data-k="hdr.eyebrow">System design · Rate limiting</span>
+    <h1 data-k="hdr.title">Rate Limiter Playground</h1>
+    <p class="lede" data-k="hdr.lede">A rate limiter sits between clients and your API servers. Requests under the limit go through. Requests over it are turned away with <span class="mono">HTTP 429 Too Many Requests</span>. Follow the story below, or set your own limits and flood it.</p>
+  </header>
+
+  <section class="card" aria-labelledby="story-h">
+    <div class="card-head">
+      <h2 id="story-h" data-k="story.h">The story of Loaf, a small bakery with a big API problem</h2>
+      <span class="eyebrow" data-k="story.count">6 chapters</span>
+    </div>
+    <div class="chapters" id="chapters" role="group" aria-label="Chapters"></div>
+    <div class="story">
+      <div class="story-text">
+        <h3><span id="chap-num"></span><span id="chap-title"></span></h3>
+        <p id="chap-body"></p>
+      </div>
+      <div class="try">
+        <span class="label" data-k="story.try">Try this</span>
+        <p id="chap-try"></p>
+        <div class="btn-row"><button class="btn primary" id="chap-run" type="button">Run this chapter</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="stage-h">
+    <div class="card-head">
+      <h2 id="stage-h" data-k="stage.h">Live traffic</h2>
+      <span class="muted mono" id="stage-sub" style="font-size:12px"></span>
+    </div>
+    <div class="seg algo-picker" id="algos-stage" role="group" aria-label="Choose rate limiting algorithm"></div>
+    <div class="stage-wrap"><canvas id="stage" aria-label="Animated diagram of requests flowing from client through the rate limiter to API servers"></canvas></div>
+    <div class="controls">
+      <div class="btn-row">
+        <button class="btn primary" id="send" type="button">Send 1 request</button>
+        <button class="btn" id="burst" type="button">Burst ×10</button>
+        <button class="btn" id="edge" type="button" title="Fire a full limit just before a window boundary and another just after">Edge burst</button>
+      </div>
+      <div class="slider">
+        <div class="slider-top"><label for="traffic">Steady traffic from client</label><output id="traffic-out" for="traffic"></output></div>
+        <input type="range" id="traffic" min="0" max="20" step="0.5" value="0">
+      </div>
+      <div class="btn-row">
+        <label class="toggle"><input type="checkbox" id="slow"> Slow motion</label>
+        <button class="btn" id="pause" type="button">Pause</button>
+        <button class="btn" id="reset" type="button">Reset</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section class="card" aria-labelledby="set-h">
+      <div class="card-head"><h2 id="set-h" data-k="set.h">Limiter settings</h2><span class="eyebrow">Algorithm</span></div>
+      <div class="seg" id="algos" role="group" aria-label="Algorithm"></div>
+      <p class="algo-desc" id="algo-desc"></p>
+      <div class="algo-refs" id="algo-refs" hidden=""><span id="algo-refs-text"></span> <span class="src">Sources: <a href="https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-request-throttling.html" target="_blank" rel="noopener">AWS API Gateway throttling</a> · <a href="https://stripe.com/blog/rate-limiters" target="_blank" rel="noopener">Stripe engineering blog</a></span></div>
+      <div class="sliders">
+        <div class="slider">
+          <div class="slider-top"><label for="p1" id="p1-label"></label><output id="p1-out" for="p1"></output></div>
+          <input type="range" id="p1">
+        </div>
+        <div class="slider">
+          <div class="slider-top"><label for="p2" id="p2-label"></label><output id="p2-out" for="p2"></output></div>
+          <input type="range" id="p2">
+        </div>
+      </div>
+      <canvas id="inspector" aria-label="Internal state of the selected algorithm"></canvas>
+    </section>
+
+    <section class="card" aria-labelledby="resp-h">
+      <div class="card-head"><h2 id="resp-h" data-k="resp.h">Responses</h2><span class="eyebrow">Client view</span></div>
+      <div class="stats">
+        <div class="stat"><div class="k">Sent</div><div class="v" id="s-sent">0</div></div>
+        <div class="stat ok"><div class="k">200 OK</div><div class="v" id="s-ok">0</div></div>
+        <div class="stat bad"><div class="k">429</div><div class="v" id="s-bad">0</div></div>
+        <div class="stat"><div class="k">Pass rate</div><div class="v" id="s-rate">–</div></div>
+      </div>
+      <div class="http" id="http" aria-live="polite"><span class="h">Last response headers appear here.
+Send a request to see one.</span></div>
+      <ul id="log"><li class="empty">No responses yet.</li></ul>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="hist-h">
+    <div class="card-head">
+      <h2 id="hist-h" data-k="hist.h">Last 30 seconds</h2>
+      <div class="legend"><span style="--c: var(--ok)">Allowed</span><span style="--c: var(--bad)">Rejected (429)</span></div>
+    </div>
+    <canvas id="chart" aria-label="Requests per second, allowed and rejected"></canvas>
+  </section>
+</div>
+
+<script type="application/json" id="text-data">{}</script>
+<script>
+(() => {
+// ---------- Page source capture (for saving edited text as a new version) ----------
+const SELF = document.currentScript;
+const RESET = (document.head && document.head.querySelector('style') || {}).textContent || ':root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}';
+const DATA_EL = document.getElementById('text-data');
+const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const SRC = [];
+{
+  const nodes = [...SELF.parentNode.childNodes];
+  let i = nodes.findIndex((n) => n.nodeType === 8 && n.data.trim() === 'page-start');
+  if (i < 0) i = 0;
+  for (; i < nodes.length && nodes[i] !== SELF; i++) {
+    const n = nodes[i];
+    if (n === DATA_EL) SRC.push(null);
+    else if (n.nodeType === 1) SRC.push(n.outerHTML);
+    else if (n.nodeType === 3) SRC.push(esc(n.data));
+    else if (n.nodeType === 8) SRC.push('<!--' + n.data + '-->');
+  }
+}
+let SAVED = {};
+try { SAVED = JSON.parse(DATA_EL.textContent || '{}') || {}; } catch (e) { SAVED = {}; }
+const LOCAL_KEY = 'rate-limiter-text';
+let LOCAL = {};
+try { LOCAL = JSON.parse(localStorage.getItem(LOCAL_KEY) || '{}') || {}; } catch (e) { LOCAL = {}; }
+SAVED = { ...SAVED, ...LOCAL };
+let T = { ...SAVED };
+const DEF = {};
+for (const el of document.querySelectorAll('[data-k]')) DEF[el.dataset.k] = { html: el.innerHTML, text: el.textContent };
+const tx = (k, d) => (typeof T[k] === 'string' ? T[k] : d);
+function applyStatic() {
+  for (const k in DEF) for (const el of document.querySelectorAll(`[data-k="${CSS.escape(k)}"]`)) {
+    if (typeof T[k] === 'string') el.textContent = T[k]; else el.innerHTML = DEF[k].html;
+  }
+}
+applyStatic();
+let editing = false, renderedAlgo = null, artifactApi = null;
+function setK(el, k, d) { el.dataset.k = k; el.textContent = tx(k, d); if (editing) makeEditable(el); }
+
+const $ = (s) => document.querySelector(s);
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const D_OUT = reduceMotion ? 0.3 : 0.75, D_IN = reduceMotion ? 0.25 : 0.6, D_BACK = reduceMotion ? 0.3 : 0.75, D_HIT = 0.3;
+
+const ALGOS = {
+  token: { name: 'Token bucket',
+    p1: { label: 'Bucket size', unit: 'tokens', min: 1, max: 20, step: 1 },
+    p2: { label: 'Refill rate', unit: 'tokens/s', min: 0.2, max: 10, step: 0.2 },
+    desc: 'Each request spends one token. Tokens refill at a steady rate up to the bucket size, so a short burst can pass while the long-run average stays capped.',
+    refs: 'Used in production by Amazon and Stripe to throttle their APIs.' },
+  leaky: { name: 'Leaking bucket',
+    p1: { label: 'Queue size', unit: 'requests', min: 1, max: 20, step: 1 },
+    p2: { label: 'Outflow rate', unit: 'req/s', min: 0.2, max: 10, step: 0.2 },
+    desc: 'Requests wait in a fixed-size queue and leave at a constant rate. Servers see perfectly smooth traffic. When the queue is full, new requests get 429.' },
+  fixed: { name: 'Fixed window counter',
+    p1: { label: 'Limit', unit: 'requests', min: 1, max: 20, step: 1 },
+    p2: { label: 'Window', unit: 's', min: 1, max: 10, step: 1 },
+    desc: 'Time is cut into fixed windows. Each window counts requests up to the limit, then the counter resets. Simple and cheap, but a burst straddling a window edge can pass up to twice the limit.' },
+  log: { name: 'Sliding window log',
+    p1: { label: 'Limit', unit: 'requests', min: 1, max: 20, step: 1 },
+    p2: { label: 'Window', unit: 's', min: 1, max: 10, step: 1 },
+    desc: 'Stores a timestamp for every accepted request and counts the ones inside the last rolling window. Exact at every instant, but memory grows with the limit.' },
+  counter: { name: 'Sliding window counter',
+    p1: { label: 'Limit', unit: 'requests', min: 1, max: 20, step: 1 },
+    p2: { label: 'Window', unit: 's', min: 1, max: 10, step: 1 },
+    desc: 'Estimates the rolling count as: current window count + previous window count × the share of the previous window still inside the rolling window. Two counters per client, close to exact.' },
+};
+
+const CHAPTERS = [
+  { t: 'Opening day', body: 'Loaf, a neighborhood bakery, launches an ordering app. Its two little API servers can handle a few orders per second. Mira, the only engineer, puts a rate limiter in front of them: a token bucket holding 5 tokens that refills at 2 per second.',
+    try: 'Traffic is set to 1.5 requests per second, below the refill rate. Every response is 200 OK and the bucket stays nearly full. Drag the traffic slider above 2 req/s and watch the bucket drain.',
+    set: { algo: 'token', p1: 5, p2: 2, traffic: 1.5 } },
+  { t: 'The croissant drop', body: 'At 7:00 the morning croissants go on sale and everyone taps "Order" at the same moment. This is a burst. A token bucket is built for this: the tokens saved up during quiet time pay for the rush.',
+    try: 'Run the chapter to fire 10 requests at once. The 5 saved tokens let the first 5 through. The rest come back 429 until tokens drip back in.',
+    set: { algo: 'token', p1: 5, p2: 2, traffic: 0 }, action: 'burst' },
+  { t: 'A runaway script', body: 'A regular writes a script that refreshes the menu 12 times a second. Mira switches to a fixed window counter: at most 5 requests per client per 1-second window.',
+    try: 'With 12 req/s flowing, about 5 pass in each window and the rest bounce. Open the response headers and read Retry-After: it tells the client how long until the window resets.',
+    set: { algo: 'fixed', p1: 5, p2: 1, traffic: 12 } },
+  { t: 'Gaming the window edge', body: 'The script author notices the counter resets on the boundary. So they send 5 requests just before a boundary and 5 just after. That is 10 requests in under a second against a limit of 5 per 2 seconds.',
+    try: 'Run the chapter (with slow motion on) and watch all 10 pass. Then pick Sliding window log above the diagram and press Edge burst again. Now the second half is rejected.',
+    set: { algo: 'fixed', p1: 5, p2: 2, traffic: 0, slow: true }, action: 'edge' },
+  { t: 'Remembering less', body: 'The sliding log is exact, but storing a timestamp for every request of every user costs memory. The sliding window counter keeps just two numbers per user and estimates the rolling count from them.',
+    try: 'Run the edge burst again. The settings panel shows the formula live: current + previous × overlap. Compare how many pass against Fixed window counter and Sliding window log.',
+    set: { algo: 'counter', p1: 5, p2: 2, traffic: 0, slow: true }, action: 'edge' },
+  { t: 'A steady oven', body: 'Orders go on to a payment processor that only accepts 1 call per second, no matter what. Mira needs output that is smooth, not just capped. A leaky bucket queues requests and releases them at a fixed pace.',
+    try: 'Run the chapter to fire a burst of 10. Four wait in the queue (amber) and leave one per second. The rest are rejected because the queue is full.',
+    set: { algo: 'leaky', p1: 4, p2: 1, traffic: 0 }, action: 'burst' },
+];
+
+// ---------- State ----------
+let t = 0, paused = false, speed = 1;
+let cfg = { algo: 'token', p1: 5, p2: 2, traffic: 1.5 };
+let L = {};
+let reqs = [], pending = [], events = [];
+let nextId = 1, nextAuto = 0;
+let stats = { sent: 0, ok: 0, bad: 0 };
+let serverFlash = -9, limiterFlash = -9, chapter = 0;
+
+function resetLimiter() {
+  // Requests still waiting in a leaky queue get released so nothing is stranded.
+  if (L.queue) for (const r of L.queue) { r.phase = 'in'; r.phaseAt = t; }
+  L = { tokens: cfg.p1, last: t, queue: [], nextLeak: 0, ws: null, count: 0, log: [], cs: null, curr: 0, prev: 0 };
+}
+
+function lim() { return cfg.p1; }
+
+function counterEst(tt) {
+  const W = cfg.p2, cs = Math.floor(tt / W) * W;
+  let curr = L.curr, prev = L.prev;
+  if (L.cs === null) { curr = 0; prev = 0; }
+  else if (cs === L.cs + W) { prev = L.curr; curr = 0; }
+  else if (cs !== L.cs) { prev = 0; curr = 0; }
+  const w = 1 - (tt - cs) / W;
+  return { curr, prev, w, est: curr + prev * w, cs };
+}
+
+function decide(now) {
+  const N = cfg.p1, W = cfg.p2;
+  switch (cfg.algo) {
+    case 'token': {
+      L.tokens = Math.min(N, L.tokens + cfg.p2 * (now - L.last)); L.last = now;
+      if (L.tokens >= 1) { L.tokens -= 1; return { ok: true, remaining: Math.floor(L.tokens) }; }
+      return { ok: false, remaining: 0, retry: (1 - L.tokens) / cfg.p2 };
+    }
+    case 'leaky': {
+      if (L.queue.length < N) return { ok: true, queued: true, remaining: N - L.queue.length - 1 };
+      return { ok: false, remaining: 0, retry: Math.max(0.05, L.nextLeak - now) };
+    }
+    case 'fixed': {
+      const ws = Math.floor(now / W) * W;
+      if (ws !== L.ws) { L.ws = ws; L.count = 0; }
+      if (L.count < N) { L.count++; return { ok: true, remaining: N - L.count }; }
+      return { ok: false, remaining: 0, retry: ws + W - now };
+    }
+    case 'log': {
+      while (L.log.length && L.log[0] <= now - W) L.log.shift();
+      if (L.log.length < N) { L.log.push(now); return { ok: true, remaining: N - L.log.length }; }
+      return { ok: false, remaining: 0, retry: L.log[0] + W - now };
+    }
+    case 'counter': {
+      const e = counterEst(now);
+      L.cs = e.cs; L.curr = e.curr; L.prev = e.prev;
+      if (e.est + 1 <= N + 1e-9) { L.curr++; return { ok: true, remaining: Math.max(0, Math.floor(N - (e.est + 1))) }; }
+      let retry = W;
+      for (let d = 0.05; d <= 2 * W; d += 0.05) { if (counterEst(now + d).est + 1 <= N) { retry = d; break; } }
+      return { ok: false, remaining: 0, retry };
+    }
+  }
+}
+
+// ---------- Sending ----------
+function send() {
+  stats.sent++;
+  reqs.push({ id: nextId++, sentAt: t, lane: (Math.random() * 2 - 1) * 0.85, phase: 'out', phaseAt: t });
+  renderStats();
+}
+function burst(n = 10) { for (let i = 0; i < n; i++) pending.push(t + i * 0.035); }
+function edgeBurst() {
+  const W = cfg.p2, N = cfg.p1;
+  const B = Math.ceil((t + D_OUT + 0.45) / W) * W;
+  const span = Math.min(0.35, W * 0.2);
+  for (let i = 0; i < N; i++) {
+    pending.push(B - span - 0.02 + (i / N) * span - D_OUT);
+    pending.push(B + 0.03 + (i / N) * span - D_OUT);
+  }
+}
+
+function respond(r, res, code) {
+  events.push({ t, ok: code === 200 });
+  if (code === 200) stats.ok++; else { stats.bad++; limiterFlash = t; }
+  renderStats();
+  const limit = lim();
+  const http = $('#http');
+  const rem = res.remaining;
+  const lines = code === 200
+    ? `<span class="s-ok">HTTP/1.1 200 OK</span>\n<span class="h">X-Ratelimit-Limit:</span> ${limit}\n<span class="h">X-Ratelimit-Remaining:</span> ${rem}\n<span class="h">Request:</span> #${r.id} GET /api/orders`
+    : `<span class="s-bad">HTTP/1.1 429 Too Many Requests</span>\n<span class="h">X-Ratelimit-Limit:</span> ${limit}\n<span class="h">X-Ratelimit-Remaining:</span> 0\n<span class="h">X-Ratelimit-Retry-After:</span> ${res.retry.toFixed(2)}s`;
+  http.innerHTML = lines;
+  const log = $('#log');
+  const empty = log.querySelector('.empty'); if (empty) empty.remove();
+  const li = document.createElement('li');
+  const info = code === 200
+    ? (res.waited ? `waited ${res.waited.toFixed(2)}s in queue` : `remaining ${rem}`)
+    : `retry after ${res.retry.toFixed(2)}s`;
+  li.innerHTML = `<span>#${r.id}</span><span class="${code === 200 ? 'code-ok' : 'code-bad'}">${code}</span><span class="info">${info}</span>`;
+  log.prepend(li);
+  while (log.children.length > 60) log.lastChild.remove();
+}
+
+function renderStats() {
+  $('#s-sent').textContent = stats.sent;
+  $('#s-ok').textContent = stats.ok;
+  $('#s-bad').textContent = stats.bad;
+  const done = stats.ok + stats.bad;
+  $('#s-rate').textContent = done ? Math.round(stats.ok / done * 100) + '%' : '–';
+}
+
+// ---------- Simulation step ----------
+function step(dt) {
+  t += dt;
+  // scheduled sends
+  pending.sort((a, b) => a - b);
+  while (pending.length && pending[0] <= t) { pending.shift(); send(); }
+  // steady traffic with slight jitter
+  if (cfg.traffic > 0) {
+    if (nextAuto < t - 1) nextAuto = t;
+    while (nextAuto <= t) { send(); nextAuto += (1 / cfg.traffic) * (0.75 + Math.random() * 0.5); }
+  } else nextAuto = t;
+
+  for (const r of reqs) {
+    if (r.phase === 'out' && t - r.sentAt >= D_OUT) {
+      const res = decide(t);
+      if (res.ok && res.queued) { r.phase = 'queued'; r.phaseAt = t; L.queue.push(r); }
+      else if (res.ok) { r.phase = 'in'; r.phaseAt = t; respond(r, res, 200); }
+      else { r.phase = 'hit'; r.phaseAt = t; respond(r, res, 429); }
+    } else if (r.phase === 'hit' && t - r.phaseAt >= D_HIT) { r.phase = 'back'; r.phaseAt = t; }
+    else if (r.phase === 'back' && t - r.phaseAt >= D_BACK) r.phase = 'done';
+    else if (r.phase === 'in' && t - r.phaseAt >= D_IN) { r.phase = 'done'; serverFlash = t; }
+  }
+  if (cfg.algo === 'leaky' && L.queue.length && t >= L.nextLeak) {
+    const r = L.queue.shift();
+    const waited = t - r.phaseAt;
+    r.phase = 'in'; r.phaseAt = t;
+    L.nextLeak = t + 1 / cfg.p2;
+    respond(r, { remaining: cfg.p1 - L.queue.length, waited }, 200);
+  }
+  reqs = reqs.filter((r) => r.phase !== 'done');
+  while (events.length && events[0].t < t - 75) events.shift();
+  while (L.log && L.log.length > 200) L.log.shift();
+}
+
+// ---------- Canvas helpers ----------
+let C = {};
+function readColors() {
+  const s = getComputedStyle(document.documentElement);
+  for (const k of ['bg', 'surface', 'surface-2', 'ink', 'muted', 'line', 'req', 'ok', 'bad', 'wait', 'tint']) C[k] = s.getPropertyValue('--' + k).trim();
+}
+readColors();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(readColors, 30));
+new MutationObserver(() => setTimeout(readColors, 30)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
+
+const canvases = {};
+function setupCanvas(id) {
+  const el = document.getElementById(id);
+  const ctx = el.getContext('2d');
+  const obj = { el, ctx, w: 0, h: 0 };
+  const fit = () => {
+    const r = el.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    obj.w = r.width; obj.h = r.height;
+    el.width = Math.round(r.width * dpr); el.height = Math.round(r.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  new ResizeObserver(fit).observe(el); fit();
+  canvases[id] = obj; return obj;
+}
+const S = setupCanvas('stage'), I = setupCanvas('inspector'), H = setupCanvas('chart');
+
+function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+const ease = (p) => p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+const clamp01 = (p) => Math.max(0, Math.min(1, p));
+function alpha(hex, a) {
+  if (hex.startsWith('#') && hex.length === 7) {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+  }
+  return hex;
+}
+
+// ---------- Stage ----------
+function drawStage() {
+  const { ctx, w: W, h: Ht } = S;
+  if (!W) return;
+  ctx.clearRect(0, 0, W, Ht);
+  const narrow = W < 560;
+  const pad = 12;
+  const cw = Math.max(86, Math.min(170, W * 0.2));
+  const sw = Math.max(80, Math.min(170, W * 0.18));
+  const cx0 = pad, cx1 = pad + cw;
+  const sx0 = W - pad - sw, sx1 = W - pad;
+  const lx = cx1 + (sx0 - cx1) * 0.55;
+  const pw = narrow ? 70 : 104;
+  const lxL = lx - pw / 2, lxR = lx + pw / 2;
+  const cy = Ht / 2 - 8;
+  const spread = Ht * 0.2;
+  const laneY = (l) => cy + l * spread;
+  const label = narrow ? 12 : 14;
+
+  // guide arrows
+  ctx.strokeStyle = alpha(C.req, 0.22); ctx.lineWidth = 1.5;
+  for (const l of [-0.6, 0, 0.6]) {
+    ctx.beginPath(); ctx.moveTo(cx1 + 4, laneY(l)); ctx.lineTo(lxL - 6, laneY(l)); ctx.stroke();
+    arrowHead(ctx, lxL - 4, laneY(l), alpha(C.req, 0.3));
+  }
+  for (const l of [-0.3, 0.3]) {
+    ctx.beginPath(); ctx.moveTo(lxR + 6, laneY(l)); ctx.lineTo(sx0 - 6, laneY(l)); ctx.stroke();
+    arrowHead(ctx, sx0 - 4, laneY(l), alpha(C.req, 0.3));
+  }
+
+  // client
+  ctx.lineWidth = 2.5; ctx.strokeStyle = C.req; ctx.fillStyle = C.surface;
+  rr(ctx, cx0, cy - 60, cw, 120, 14); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = C.ink; ctx.font = `600 ${label + 2}px ${getFont('display')}`; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  ctx.fillText('Client', cx0 + 12, cy - 50);
+  drawDevices(ctx, cx0 + cw / 2, cy + 18, Math.min(1, cw / 150));
+
+  // limiter
+  const lyTop = 18, lyBot = Ht - 46;
+  const lf = clamp01(1 - (t - limiterFlash) / 0.35);
+  ctx.fillStyle = lf > 0 ? alpha(C.bad, 0.15 + 0.35 * lf) : C.surface;
+  ctx.strokeStyle = lf > 0 ? C.bad : C.ink; ctx.lineWidth = 2;
+  rr(ctx, lxL, lyTop, pw, lyBot - lyTop, 10); ctx.fill(); ctx.stroke();
+  const G = drawLimiterState(ctx, lx, pw, lyTop, lyBot, cy, narrow);
+  ctx.fillStyle = C.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.font = `600 ${label}px ${getFont('body')}`;
+  ctx.fillText('Rate limiter', lx, lyBot + 8);
+  ctx.fillStyle = C.muted; ctx.font = `500 ${label - 2}px ${getFont('mono')}`;
+  ctx.fillText(ALGOS[cfg.algo].name.toLowerCase(), lx, lyBot + 8 + label + 4);
+
+  // servers
+  const sf = clamp01(1 - (t - serverFlash) / 0.4);
+  ctx.setLineDash([7, 6]); ctx.strokeStyle = C.req; ctx.lineWidth = 2.5;
+  ctx.fillStyle = sf > 0 ? alpha(C.ok, 0.10 * sf + 0.02) : 'transparent';
+  rr(ctx, sx0, cy - 70, sw, 140, 16); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+  drawServers(ctx, (sx0 + sx1) / 2, cy - 18, Math.min(1, sw / 150), sf);
+  ctx.fillStyle = C.ink; ctx.textAlign = 'center'; ctx.font = `600 ${label}px ${getFont('body')}`; ctx.textBaseline = 'top';
+  ctx.fillText('API servers', (sx0 + sx1) / 2, cy + 38);
+
+  // requests
+  for (const r of reqs) {
+    const y = laneY(r.lane);
+    if (r.phase === 'out') {
+      const p = ease(clamp01((t - r.sentAt) / D_OUT));
+      const x = cx1 + 6 + (lxL - 8 - cx1 - 6) * p;
+      dot(ctx, x, y, C.req, true);
+    } else if (r.phase === 'queued') {
+      const idx = L.queue.indexOf(r);
+      const sp = G ? slotPos(idx, cfg.p1, G) : { x: lx, y: cy, r: 4.5 };
+      const p = ease(clamp01((t - r.phaseAt) / 0.3));
+      const x = (lxL - 6) + (sp.x - (lxL - 6)) * p, yy = y + (sp.y - y) * p;
+      dot(ctx, x, yy, C.wait, false, Math.max(2.5, sp.r));
+    } else if (r.phase === 'in') {
+      const p = ease(clamp01((t - r.phaseAt) / D_IN));
+      const sy = cy + (r.lane > 0 ? 0.3 : -0.3) * spread;
+      const x = lxR + 8 + (sx0 - 8 - lxR - 8) * p;
+      dot(ctx, x, y + (sy - y) * p, C.ok, true);
+    } else if (r.phase === 'hit') {
+      const p = clamp01((t - r.phaseAt) / D_HIT);
+      dot(ctx, lxL - 8, y, C.bad);
+      cross(ctx, lxL - 22, y, 7 + 3 * Math.sin(p * Math.PI));
+    } else if (r.phase === 'back') {
+      const p = ease(clamp01((t - r.phaseAt) / D_BACK));
+      const x = lxL - 8 + (cx1 + 8 - lxL + 8) * p;
+      const yb = y + 12;
+      ctx.strokeStyle = alpha(C.bad, 0.55); ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(x, yb); ctx.lineTo(Math.min(lxL - 8, x + 46), yb); ctx.stroke(); ctx.setLineDash([]);
+      dot(ctx, x, yb, C.bad, false, 4.5);
+      ctx.fillStyle = C.bad; ctx.font = `600 11px ${getFont('mono')}`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillText('429', x + 6, yb - 3);
+    }
+  }
+
+  if (paused) {
+    ctx.fillStyle = alpha(C.ink, 0.6); ctx.font = `600 12px ${getFont('mono')}`; ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+    ctx.fillText('PAUSED', W - 10, 8);
+  }
+}
+// Draws what the limiter is holding, right inside the limiter box on the diagram.
+function bucketGeom(lx, pw, cy, lyTop, lyBot) {
+  const bw = pw - 20, bh = Math.min(118, (lyBot - lyTop) * 0.46);
+  const top = cy - bh / 2 + 16;
+  return { lx, bw, bh, top, bot: top + bh };
+}
+function slotPos(k, n, g) {
+  const cols = n <= 4 ? 2 : n <= 9 ? 3 : 4;
+  const rows = Math.ceil(n / cols);
+  const r = Math.min(7, (g.bw * 0.8 - 4) / (cols * 2.5), (g.bh - 8) / (rows * 2.5));
+  const row = Math.floor(k / cols), col = k % cols;
+  return { x: g.lx + (col - (cols - 1) / 2) * r * 2.5, y: g.bot - 4 - r * 1.25 - row * r * 2.5, r };
+}
+function bucketPath(ctx, g) {
+  const w2 = g.bw / 2, b2 = g.bw * 0.4;
+  ctx.beginPath();
+  ctx.moveTo(g.lx - w2, g.top); ctx.lineTo(g.lx - b2, g.bot);
+  ctx.lineTo(g.lx + b2, g.bot); ctx.lineTo(g.lx + w2, g.top);
+}
+function drawLimiterState(ctx, lx, pw, lyTop, lyBot, cy, narrow) {
+  const mono = getFont('mono'), N = cfg.p1, P = cfg.p2;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  if (cfg.algo === 'token' || cfg.algo === 'leaky') {
+    const g = bucketGeom(lx, pw, cy, lyTop, lyBot);
+    const isTok = cfg.algo === 'token';
+    const col = isTok ? C.req : C.wait;
+    // bucket body
+    bucketPath(ctx, g); ctx.closePath(); ctx.fillStyle = alpha(col, 0.07); ctx.fill();
+    bucketPath(ctx, g); ctx.strokeStyle = C.ink; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(lx, g.top, g.bw / 2, 3.5, 0, 0, Math.PI * 2); ctx.lineWidth = 1.5; ctx.stroke();
+    if (isTok) {
+      const val = Math.min(N, L.tokens + P * (t - L.last));
+      for (let i = 0; i < N; i++) {
+        const sp = slotPos(i, N, g), f = clamp01(val - i);
+        ctx.strokeStyle = alpha(col, 0.35); ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2); ctx.stroke();
+        if (f > 0) { ctx.fillStyle = alpha(col, f >= 1 ? 1 : 0.25 + 0.5 * f); ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r * (f >= 1 ? 1 : Math.sqrt(f)), 0, Math.PI * 2); ctx.fill(); }
+      }
+      // refill tap dripping tokens in
+      const tapY = g.top - 30;
+      ctx.strokeStyle = C.muted; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(lx - 16, tapY - 6); ctx.lineTo(lx, tapY - 6); ctx.lineTo(lx, tapY); ctx.stroke(); ctx.lineCap = 'butt';
+      if (val < N) {
+        const ph = (t * P) % 1;
+        ctx.fillStyle = alpha(col, 1 - ph * 0.3);
+        ctx.beginPath(); ctx.arc(lx, tapY + 4 + ph * (g.top - tapY - 6), 3, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = C.muted; ctx.font = `500 11px ${mono}`;
+      ctx.fillText(`+${fmt(P, 0.1)}/s`, lx + (narrow ? 0 : 14), tapY - 12);
+      ctx.fillStyle = val < 1 ? C.bad : C.ink; ctx.font = `600 ${narrow ? 11 : 12}px ${mono}`;
+      ctx.fillText(`${Math.floor(val)}/${N} tokens`, lx, g.bot + 18);
+    } else {
+      // leak hole: requests drip out at a fixed rate
+      ctx.fillStyle = C.wait;
+      const ph = L.queue.length ? clamp01(1 - (L.nextLeak - t) * P) : 0;
+      ctx.beginPath(); ctx.arc(lx, g.bot + 4 + ph * 10, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.muted; ctx.font = `500 11px ${mono}`;
+      ctx.fillText(`leaks ${fmt(P, 0.1)}/s`, lx, g.top - 12);
+      ctx.fillStyle = L.queue.length >= N ? C.bad : C.ink; ctx.font = `600 ${narrow ? 11 : 12}px ${mono}`;
+      ctx.fillText(`${L.queue.length}/${N} queued`, lx, g.bot + 30);
+    }
+    return g;
+  }
+  // window counters: a fill gauge of how much of the limit is used
+  const W = P, cs = Math.floor(t / W) * W;
+  let used, sub;
+  if (cfg.algo === 'fixed') { used = L.ws === cs ? L.count : 0; sub = `resets ${(cs + W - t).toFixed(1)}s`; }
+  else if (cfg.algo === 'log') { used = L.log.filter((x) => x > t - W).length; sub = `last ${W}s`; }
+  else { used = counterEst(t).est; sub = 'estimate'; }
+  const gh = Math.min(120, (lyBot - lyTop) * 0.5), gw = 22, gx = lx - gw / 2, gy = cy - gh / 2 + 6;
+  const f = clamp01(used / N);
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 2; rr(ctx, gx, gy, gw, gh, 5); ctx.stroke();
+  ctx.fillStyle = f >= 1 ? C.bad : C.req; if (f > 0) { rr(ctx, gx + 3, gy + 3 + (gh - 6) * (1 - f), gw - 6, (gh - 6) * f, 3); ctx.fill(); }
+  ctx.fillStyle = f >= 1 ? C.bad : C.ink; ctx.font = `600 ${narrow ? 12 : 13}px ${mono}`;
+  ctx.fillText(`${cfg.algo === 'counter' ? used.toFixed(1) : used}/${N}`, lx, gy - 10);
+  ctx.fillStyle = C.muted; ctx.font = `500 ${narrow ? 10 : 11}px ${mono}`;
+  ctx.fillText(sub, lx, gy + gh + 16);
+  return null;
+}
+const fontCache = {};
+function getFont(k) {
+  if (!fontCache[k]) fontCache[k] = getComputedStyle(document.documentElement).getPropertyValue('--f-' + k).trim();
+  return fontCache[k];
+}
+function arrowHead(ctx, x, y, color) {
+  ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 9, y - 5); ctx.lineTo(x - 9, y + 5); ctx.closePath(); ctx.fill();
+}
+function dot(ctx, x, y, color, trail, r = 5) {
+  if (trail) { ctx.strokeStyle = alpha(color, 0.35); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 22, y); ctx.lineTo(x - 4, y); ctx.stroke(); }
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+}
+function cross(ctx, x, y, s) {
+  ctx.strokeStyle = C.bad; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x - s, y - s); ctx.lineTo(x + s, y + s); ctx.moveTo(x + s, y - s); ctx.lineTo(x - s, y + s); ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+function drawDevices(ctx, x, y, k) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  ctx.strokeStyle = C.ink; ctx.fillStyle = C.ink; ctx.lineWidth = 3;
+  // laptop
+  rr(ctx, -52, -14, 50, 32, 3); ctx.stroke();
+  rr(ctx, -60, 20, 66, 6, 2); ctx.fill();
+  // phone
+  rr(ctx, 16, -22, 30, 50, 5); ctx.stroke();
+  ctx.fillRect(26, -17, 10, 2); ctx.fillRect(28, 21, 6, 2);
+  ctx.restore();
+}
+function drawServers(ctx, x, y, k, glow) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  const g = C.ok;
+  ctx.fillStyle = g;
+  rr(ctx, -30, -38, 26, 16, 2); ctx.fill(); rr(ctx, 4, -38, 26, 16, 2); ctx.fill();
+  for (const dx of [-46, -15, 16]) { rr(ctx, dx, -18, 30, 52, 2); ctx.fill(); }
+  ctx.fillStyle = C.surface;
+  for (const dx of [-46, -15, 16]) { ctx.fillRect(dx + 6, -10, 18, 3); ctx.fillRect(dx + 6, 18, 18, 3); ctx.fillRect(dx + 6, 25, 18, 3); }
+  ctx.fillRect(-24, -31, 14, 3); ctx.fillRect(10, -31, 14, 3);
+  if (glow > 0) { ctx.strokeStyle = alpha(C.ok, glow * 0.8); ctx.lineWidth = 3; rr(ctx, -52, -44, 104, 84, 8); ctx.stroke(); }
+  ctx.restore();
+}
+
+// ---------- Inspector ----------
+function drawInspector() {
+  const { ctx, w: W, h: Ht } = I;
+  if (!W) return;
+  ctx.clearRect(0, 0, W, Ht);
+  ctx.textBaseline = 'alphabetic';
+  const N = cfg.p1, P = cfg.p2;
+  const mono = getFont('mono');
+  if (cfg.algo === 'token' || cfg.algo === 'leaky') {
+    const isTok = cfg.algo === 'token';
+    const val = isTok ? Math.min(N, L.tokens + P * (t - L.last)) : L.queue.length;
+    const gap = 6, size = Math.min(22, (W - 32 - gap * (N - 1)) / N);
+    const total = N * size + (N - 1) * gap, x0 = (W - total) / 2, y = 46;
+    for (let i = 0; i < N; i++) {
+      const x = x0 + i * (size + gap);
+      const fill = isTok ? clamp01(val - i) : (i < val ? 1 : 0);
+      const col = isTok ? C.req : C.wait;
+      ctx.lineWidth = 1.5; ctx.strokeStyle = alpha(col, 0.55);
+      if (isTok) { ctx.beginPath(); ctx.arc(x + size / 2, y + size / 2, size / 2 - 1, 0, Math.PI * 2); ctx.stroke(); }
+      else { rr(ctx, x + 1, y + 1, size - 2, size - 2, 4); ctx.stroke(); }
+      if (fill > 0) {
+        ctx.fillStyle = alpha(col, 0.25 + 0.75 * fill);
+        if (isTok) { ctx.beginPath(); ctx.arc(x + size / 2, y + size / 2, (size / 2 - 3) * Math.sqrt(fill), 0, Math.PI * 2); ctx.fill(); }
+        else { rr(ctx, x + 3, y + 3, size - 6, size - 6, 3); ctx.fill(); }
+      }
+    }
+    ctx.fillStyle = C.ink; ctx.font = `600 13px ${mono}`; ctx.textAlign = 'center';
+    if (isTok) {
+      ctx.fillText(`${val.toFixed(1)} / ${N} tokens`, W / 2, 26);
+      ctx.fillStyle = C.muted; ctx.font = `400 12px ${mono}`;
+      const nextIn = val >= N ? 'bucket full' : `next token in ${((1 - (val % 1)) / P).toFixed(2)}s`;
+      ctx.fillText(`+${P.toFixed(1)} tokens/s · ${nextIn}`, W / 2, y + size + 30);
+    } else {
+      ctx.fillText(`${val} / ${N} waiting in queue`, W / 2, 26);
+      ctx.fillStyle = C.muted; ctx.font = `400 12px ${mono}`;
+      const nxt = val ? `next release in ${Math.max(0, L.nextLeak - t).toFixed(2)}s` : 'queue empty';
+      ctx.fillText(`drains ${P.toFixed(1)} req/s · ${nxt}`, W / 2, y + size + 30);
+    }
+    return;
+  }
+  // window-based: timeline
+  const Wn = P;
+  const span = Math.max(3 * Wn, 6);
+  const pad = 14, axisY = Ht - 30, plotW = W - pad * 2;
+  const tStart = t - span * 0.82;
+  const X = (tt) => pad + ((tt - tStart) / span) * plotW;
+  ctx.save(); ctx.beginPath(); ctx.rect(pad, 0, plotW, Ht); ctx.clip();
+
+  let headline = '', sub = '';
+  if (cfg.algo === 'fixed' || cfg.algo === 'counter') {
+    const cs = Math.floor(t / Wn) * Wn;
+    if (cfg.algo === 'fixed') {
+      ctx.fillStyle = C.tint; ctx.fillRect(X(cs), 40, X(cs + Wn) - X(cs), axisY - 40);
+      const c = L.ws === cs ? L.count : 0;
+      headline = `this window: ${c} / ${N}`;
+      sub = `counter resets in ${(cs + Wn - t).toFixed(2)}s`;
+    } else {
+      const e = counterEst(t);
+      ctx.fillStyle = alpha(C.req, 0.06); ctx.fillRect(X(cs - Wn), 40, X(cs) - X(cs - Wn), axisY - 40);
+      ctx.fillStyle = C.tint; ctx.fillRect(X(t - Wn), 40, X(t) - X(t - Wn), axisY - 40);
+      headline = `${e.curr} + ${e.prev} × ${Math.round(e.w * 100)}% = ${e.est.toFixed(2)}  (limit ${N})`;
+      sub = 'current + previous × overlap of the rolling window';
+    }
+    ctx.strokeStyle = alpha(C.muted, 0.6); ctx.setLineDash([3, 4]); ctx.lineWidth = 1;
+    for (let b = Math.floor(tStart / Wn) * Wn; b <= t + span; b += Wn) {
+      ctx.beginPath(); ctx.moveTo(X(b), 40); ctx.lineTo(X(b), axisY + 6); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  } else {
+    ctx.fillStyle = C.tint; ctx.fillRect(X(t - Wn), 40, X(t) - X(t - Wn), axisY - 40);
+    ctx.strokeStyle = C.req; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(X(t - Wn), 40); ctx.lineTo(X(t - Wn), axisY); ctx.stroke();
+    const c = L.log.filter((x) => x > t - Wn).length;
+    headline = `timestamps in last ${Wn}s: ${c} / ${N}`;
+    sub = `log holds ${c} entr${c === 1 ? 'y' : 'ies'} for this client`;
+  }
+  // axis
+  ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, axisY); ctx.lineTo(W - pad, axisY); ctx.stroke();
+  for (const e of events) {
+    if (e.t < tStart) continue;
+    const x = X(e.t);
+    ctx.strokeStyle = e.ok ? C.ok : C.bad; ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (e.ok) { ctx.moveTo(x, axisY); ctx.lineTo(x, axisY - 26); } else { ctx.moveTo(x, axisY - 12); ctx.lineTo(x, axisY - 4); }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(X(t), 36); ctx.lineTo(X(t), axisY + 6); ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = C.muted; ctx.font = `400 11px ${mono}`; ctx.textAlign = 'center';
+  ctx.fillText('now', X(t), axisY + 20);
+  ctx.textAlign = 'left'; ctx.fillText(`−${(t - tStart).toFixed(0)}s`, pad, axisY + 20);
+  ctx.fillStyle = C.ink; ctx.font = `600 13px ${mono}`; ctx.textAlign = 'left';
+  ctx.fillText(headline, pad, 18);
+  ctx.fillStyle = C.muted; ctx.font = `400 11.5px ${mono}`;
+  ctx.fillText(sub, pad, 33);
+}
+
+// ---------- History chart ----------
+function drawChart() {
+  const { ctx, w: W, h: Ht } = H;
+  if (!W) return;
+  ctx.clearRect(0, 0, W, Ht);
+  const bins = 30, now = Math.floor(t), start = now - bins + 1;
+  const ok = new Array(bins).fill(0), bad = new Array(bins).fill(0);
+  for (const e of events) {
+    const i = Math.floor(e.t) - start;
+    if (i >= 0 && i < bins) (e.ok ? ok : bad)[i]++;
+  }
+  let max = 4; for (let i = 0; i < bins; i++) max = Math.max(max, ok[i] + bad[i]);
+  max = Math.ceil(max / 2) * 2;
+  const padL = 28, padB = 20, top = 8, plotW = W - padL - 4, plotH = Ht - padB - top;
+  const mono = getFont('mono');
+  ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.fillStyle = C.muted; ctx.font = `400 11px ${mono}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (const v of [0, max / 2, max]) {
+    const y = top + plotH - (v / max) * plotH;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - 4, y); ctx.stroke();
+    ctx.fillText(String(v), padL - 6, y);
+  }
+  // limit reference for window algos (requests per second equivalent)
+  const bw = plotW / bins;
+  for (let i = 0; i < bins; i++) {
+    const x = padL + i * bw + 1.5, w = Math.max(1, bw - 3);
+    const hOk = (ok[i] / max) * plotH, hBad = (bad[i] / max) * plotH;
+    const yBase = top + plotH;
+    if (ok[i]) { ctx.fillStyle = C.ok; rr(ctx, x, yBase - hOk, w, hOk, 2); ctx.fill(); }
+    if (bad[i]) { ctx.fillStyle = C.bad; rr(ctx, x, yBase - hOk - hBad - (ok[i] ? 1 : 0), w, hBad, 2); ctx.fill(); }
+  }
+  ctx.fillStyle = C.muted; ctx.textBaseline = 'top';
+  ctx.textAlign = 'left'; ctx.fillText('30s ago', padL, Ht - 15);
+  ctx.textAlign = 'right'; ctx.fillText('now · requests per second', W - 4, Ht - 15);
+}
+
+// ---------- Controls ----------
+const algoBoxes = [$('#algos-stage'), $('#algos')];
+for (const box of algoBoxes) {
+  for (const [k, a] of Object.entries(ALGOS)) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = a.name; b.dataset.algo = k; b.id = box.id + '-' + k;
+    b.addEventListener('click', () => { setAlgo(k); });
+    box.appendChild(b);
+  }
+}
+function fmt(v, step) { return step < 1 ? Number(v).toFixed(1) : String(v); }
+function syncControls() {
+  const a = ALGOS[cfg.algo];
+  for (const box of algoBoxes) for (const b of box.children) b.setAttribute('aria-pressed', b.dataset.algo === cfg.algo);
+  if (renderedAlgo !== cfg.algo) {
+    renderedAlgo = cfg.algo;
+    setK($('#algo-desc'), `algo.${cfg.algo}.desc`, a.desc);
+    if (a.refs) setK($('#algo-refs-text'), `algo.${cfg.algo}.refs`, a.refs);
+    $('#algo-refs').hidden = !a.refs;
+  }
+  for (const k of ['p1', 'p2']) {
+    const el = $('#' + k), spec = a[k];
+    el.min = spec.min; el.max = spec.max; el.step = spec.step; el.value = cfg[k];
+    $('#' + k + '-label').textContent = spec.label;
+    $('#' + k + '-out').textContent = `${fmt(cfg[k], spec.step)} ${spec.unit}`;
+  }
+  $('#traffic').value = cfg.traffic;
+  $('#traffic-out').textContent = cfg.traffic ? `${cfg.traffic} req/s` : 'off';
+  $('#edge').hidden = !['fixed', 'log', 'counter'].includes(cfg.algo);
+  const sub = cfg.algo === 'token' ? `${cfg.p1} tokens, +${fmt(cfg.p2, .1)}/s`
+    : cfg.algo === 'leaky' ? `queue ${cfg.p1}, ${fmt(cfg.p2, .1)} req/s out`
+    : `${cfg.p1} requests per ${cfg.p2}s window`;
+  $('#stage-sub').textContent = `${ALGOS[cfg.algo].name} · ${sub}`;
+}
+function setAlgo(k) { cfg.algo = k; const a = ALGOS[k]; cfg.p1 = clampTo(cfg.p1, a.p1); cfg.p2 = clampTo(cfg.p2, a.p2); resetLimiter(); syncControls(); }
+function clampTo(v, s) { v = Math.min(s.max, Math.max(s.min, v)); return Math.round(v / s.step) * s.step; }
+$('#p1').addEventListener('input', (e) => {
+  cfg.p1 = +e.target.value;
+  if (cfg.algo === 'token') L.tokens = Math.min(L.tokens, cfg.p1);
+  syncControls();
+});
+$('#p2').addEventListener('input', (e) => {
+  const old = cfg.p2; cfg.p2 = +e.target.value;
+  if (cfg.algo === 'token') { L.tokens = Math.min(cfg.p1, L.tokens + old * (t - L.last)); L.last = t; }
+  if (['fixed', 'counter'].includes(cfg.algo)) resetLimiter();
+  syncControls();
+});
+$('#traffic').addEventListener('input', (e) => { cfg.traffic = +e.target.value; nextAuto = t; syncControls(); });
+$('#send').addEventListener('click', send);
+$('#burst').addEventListener('click', () => burst(10));
+$('#edge').addEventListener('click', edgeBurst);
+$('#slow').addEventListener('change', (e) => { speed = e.target.checked ? 0.35 : 1; });
+$('#pause').addEventListener('click', () => { paused = !paused; $('#pause').textContent = paused ? 'Resume' : 'Pause'; });
+$('#reset').addEventListener('click', fullReset);
+function fullReset() {
+  reqs = []; pending = []; events = []; L = {}; resetLimiter();
+  stats = { sent: 0, ok: 0, bad: 0 }; renderStats();
+  $('#log').innerHTML = '<li class="empty">No responses yet.</li>';
+  $('#http').innerHTML = '<span class="h">Last response headers appear here.\nSend a request to see one.</span>';
+}
+
+// chapters
+const chapBox = $('#chapters');
+CHAPTERS.forEach((c, i) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'chap'; b.id = 'chap-' + i;
+  b.innerHTML = `<span class="n">Ch. ${i + 1}</span><span class="t" data-m="chap.${i}.t"></span>`;
+  b.querySelector('.t').textContent = tx(`chap.${i}.t`, c.t);
+  b.addEventListener('click', () => loadChapter(i, false));
+  chapBox.appendChild(b);
+});
+function loadChapter(i, run) {
+  chapter = i; const c = CHAPTERS[i];
+  for (const [j, b] of [...chapBox.children].entries()) b.setAttribute('aria-pressed', j === i);
+  renderChapterText(i);
+  $('#chap-run').textContent = c.action === 'burst' ? 'Run it: fire the burst' : c.action === 'edge' ? 'Run it: fire the edge burst' : 'Run it: start the traffic';
+  cfg = { ...cfg, ...c.set }; delete cfg.slow;
+  const slow = !!c.set.slow; $('#slow').checked = slow; speed = slow ? 0.35 : 1;
+  if (paused) { paused = false; $('#pause').textContent = 'Pause'; }
+  fullReset(); syncControls();
+  if (run && c.action === 'burst') burst(10);
+  if (run && c.action === 'edge') edgeBurst();
+}
+$('#chap-run').addEventListener('click', () => loadChapter(chapter, true));
+
+// ---------- Loop ----------
+let last = performance.now();
+function frame(now) {
+  let dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (!paused) step(dt * speed);
+  drawStage(); drawInspector(); drawChart();
+  requestAnimationFrame(frame);
+}
+function renderChapterText(i) {
+  const c = CHAPTERS[i];
+  $('#chap-num').textContent = `Chapter ${i + 1}. `;
+  setK($('#chap-title'), `chap.${i}.t`, c.t);
+  setK($('#chap-body'), `chap.${i}.body`, c.body);
+  setK($('#chap-try'), `chap.${i}.try`, c.try);
+}
+
+// ---------- Editing the words on the page ----------
+function makeEditable(el) {
+  try { el.contentEditable = 'plaintext-only'; } catch (e) { /* older browsers */ }
+  if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
+}
+const editMsg = (m) => { $('#edit-msg').textContent = m; };
+function setEditing(on) {
+  editing = on;
+  document.body.classList.toggle('editing', on);
+  for (const el of document.querySelectorAll('[data-k]')) { if (on) makeEditable(el); else el.removeAttribute('contenteditable'); }
+  $('#editbar').classList.toggle('on', on);
+  $('#edit-toggle').hidden = on; $('#edit-cancel').hidden = !on; $('#edit-save').hidden = !on;
+  editMsg(on ? 'Click any outlined text to change it. Switch chapters or algorithms to edit their text too.' : 'You can change the words on this page.');
+}
+document.addEventListener('input', (e) => {
+  if (!editing || !e.target.closest) return;
+  const el = e.target.closest('[data-k]'); if (!el) return;
+  const k = el.dataset.k; T[k] = el.textContent;
+  for (const o of document.querySelectorAll(`[data-k="${CSS.escape(k)}"], [data-m="${CSS.escape(k)}"]`)) if (o !== el) o.textContent = el.textContent;
+});
+document.addEventListener('keydown', (e) => {
+  if (!editing || e.key !== 'Enter' || e.shiftKey || !e.target.closest || !e.target.closest('[data-k]')) return;
+  if (/^(H1|H2|H3|SPAN)$/.test(e.target.tagName)) { e.preventDefault(); e.target.blur(); }
+});
+function defaultFor(k) {
+  const m = k.split('.');
+  if (m[0] === 'chap') return CHAPTERS[+m[1]] && CHAPTERS[+m[1]][m[2]];
+  if (m[0] === 'algo') return ALGOS[m[1]] && ALGOS[m[1]][m[2]];
+  return DEF[k] ? DEF[k].text : undefined;
+}
+const norm = (v) => String(v).replace(/\s+/g, ' ').trim();
+function changedText() {
+  const o = {};
+  for (const k in T) { const v = norm(T[k]), d = defaultFor(k); if (d === undefined || v !== norm(d)) o[k] = v; }
+  return o;
+}
+function refreshText() {
+  applyStatic();
+  CHAPTERS.forEach((c, i) => { const el = chapBox.children[i].querySelector('.t'); el.textContent = tx(`chap.${i}.t`, c.t); });
+  renderChapterText(chapter);
+  renderedAlgo = null; syncControls();
+}
+$('#edit-toggle').addEventListener('click', () => setEditing(true));
+$('#edit-cancel').addEventListener('click', () => { T = { ...SAVED }; setEditing(false); refreshText(); });
+$('#edit-save').addEventListener('click', async () => {
+  const json = JSON.stringify(changedText()).replace(/</g, '\\u003c');
+  const body = SRC.map((x) => (x === null ? `<script type="application/json" id="text-data">${json}<\/script>` : x)).join('') + SELF.outerHTML;
+  const doc = `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${RESET}</style></head><body>${body}</body></html>`;
+  const btn = $('#edit-save');
+  if (!artifactApi) {
+    // Hosted as a plain website (GitHub Pages): keep edits in this browser.
+    try { localStorage.setItem(LOCAL_KEY, JSON.stringify(changedText())); SAVED = { ...T }; setEditing(false); editMsg('Saved in this browser. To change the text for everyone, edit rate-limiter/index.html in the repo.'); }
+    catch (e) { editMsg('This browser blocked saving. Your edits stay until you reload.'); }
+    return;
+  }
+  btn.disabled = true; editMsg('Saving…');
+  try {
+    await artifactApi.publish(doc);
+    editMsg('Saved. Loading the new version…');
+  } catch (err) {
+    const c = err && err.code;
+    editMsg(c === 'conflict' ? 'Someone else saved at the same time. The page reloaded to their version, so make your edits again.'
+      : (c === 'not_granted' || c === 'not_writer') ? 'You can view this page but not edit it. Ask the owner for edit access.'
+      : 'Could not save (' + ((err && err.message) || 'unknown error') + '). Try again.');
+    btn.disabled = false;
+  }
+});
+(async () => {
+  for (let i = 0; i < 50 && !(window.claude && window.claude.use); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!(window.claude && window.claude.use)) { $('#editbar').hidden = false; return; }
+  try { artifactApi = await window.claude.use('artifact'); } catch (e) { artifactApi = null; }
+  $('#editbar').hidden = false;
+})();
+
+loadChapter(0, false);
+// open in a live state: a few seconds of opening-day traffic already flowing
+for (let i = 0; i < 160; i++) step(1 / 40);
+requestAnimationFrame(frame);
+if (document.fonts) document.fonts.ready.then(() => { for (const k in fontCache) delete fontCache[k]; });
+})();
+</script></body></html>
