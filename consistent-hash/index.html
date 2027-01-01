@@ -66,6 +66,15 @@ th { font: 500 11px var(--f-mono); text-transform: uppercase; letter-spacing: .0
 tr.moved td { background: var(--tint); }
 td .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
 .label { display: block; margin-bottom: 6px; }
+form.add { display: flex; gap: 8px; }
+form.add input { flex: 1; min-width: 0; font: 14px var(--f-mono); padding: 9px 11px; border-radius: 7px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+form.add input:focus { outline: 2px solid var(--req); outline-offset: 1px; border-color: var(--req); }
+td.rm { text-align: right; width: 1%; }
+td.rm button { padding: 3px 7px; font-size: 12px; border-radius: 999px; }
+.err { color: #D2382A; font-size: 13px; min-height: 1.3em; margin-top: -10px; }
+.hint { font-size: 13px; color: var(--muted); }
+button.link { background: none; border: 0; padding: 0; color: var(--req); font-size: 13px; text-decoration: underline; }
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .topbar button { padding: 7px 11px; font-size: 13px; }
 #edit[aria-pressed="true"] { background: var(--req); border-color: var(--req); color: var(--surface); }
@@ -92,20 +101,25 @@ body.editing [data-edit]:focus { outline: 2px solid var(--req); }
     <div class="panel">
       <p class="rule" data-edit="rule"><strong>Rule:</strong> start at a key, walk clockwise, and the first server you reach owns it.</p>
 
-      <div class="row">
-        <button class="primary" id="add">Add server</button>
-        <button id="reset">Reset</button>
-      </div>
-
+      <form class="add" id="srv-form" autocomplete="off">
+        <input id="srv-name" maxlength="16" aria-label="Server name">
+        <button class="primary">Add server</button>
+      </form>
       <div>
         <span class="eyebrow label">Servers · click × or a server on the ring to remove it</span>
         <div class="chips" id="chips"></div>
       </div>
 
+      <form class="add" id="key-form" autocomplete="off">
+        <input id="key-name" maxlength="16" aria-label="Key name">
+        <button class="primary">Add key</button>
+      </form>
+      <p class="err" id="err" aria-live="polite"></p>
       <table>
-        <thead><tr><th>Key</th><th>Position</th><th>Server</th></tr></thead>
+        <thead><tr><th>Key</th><th>Position</th><th>Server</th><th></th></tr></thead>
         <tbody id="keys"></tbody>
       </table>
+      <p class="hint">A new name is placed at hash(name) on the ring. <button class="link" id="reset">Reset</button></p>
     </div>
   </section>
 
@@ -119,134 +133,176 @@ body.editing [data-edit]:focus { outline: 2px solid var(--req); }
 </div>
 
 <script>
-// Fixed ring positions in degrees, clockwise from the top. s0–s3 and k0–k3 follow the classic figure.
-// s4–s7 are placed so that each one added takes over exactly one key.
-const SERVERS = [
-  { id: 0, angle: 45,  color: '#C3A6D0' },
-  { id: 1, angle: 135, color: '#38B6DB' },
-  { id: 2, angle: 225, color: '#F27BEA' },
-  { id: 3, angle: 315, color: '#FDB46A' },
-  { id: 4, angle: 15,  color: '#7CCB8F' },
-  { id: 5, angle: 205, color: '#F08A80' },
-  { id: 6, angle: 298, color: '#E9CF5B' },
-  { id: 7, angle: 123, color: '#9AA8F0' },
-];
-const KEYS = [
-  { id: 0, angle: 350 },
-  { id: 1, angle: 110 },
-  { id: 2, angle: 190 },
-  { id: 3, angle: 280 },
-];
-const START = [0, 1, 2, 3];
+const PALETTE = ['#C3A6D0', '#38B6DB', '#F27BEA', '#FDB46A', '#7CCB8F', '#F08A80',
+  '#E9CF5B', '#9AA8F0', '#5FD0C0', '#D4A373', '#B5D96B', '#F4A6C0'];
+// The starting servers and keys sit where the classic figure puts them.
+// Anything added by name is placed at hash(name).
+const START_SERVERS = [['s0', 45], ['s1', 135], ['s2', 225], ['s3', 315]];
+const START_KEYS = [['k0', 350], ['k1', 110], ['k2', 190], ['k3', 280]];
 const C = 320, R = 270, DUR = 650;
 
-let active = new Set(START);
-let span = {};          // drawn clockwise span (degrees) from each key to its server
-let arcColor = {};
-let fade = {};          // server id -> opacity during enter/leave
+let servers = [];        // { name, angle, color }
+let keys = [];           // { name, angle }
+let leaving = null;      // server fading out
+let span = {}, arcColor = {}, fade = {};
 let moved = new Set();
 let anim = null;
 
 const $ = id => document.getElementById(id);
-const srv = id => SERVERS[id];
+const esc = t => t.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const cw = (from, to) => ((to - from) % 360 + 360) % 360;
 const pt = (deg, r = R) => [C + r * Math.sin(deg * Math.PI / 180), C - r * Math.cos(deg * Math.PI / 180)];
+const fmt = a => Number.isInteger(a) ? `${a}°` : `${a.toFixed(1)}°`;
 
-function ownerOf(key, set) {
+// FNV-1a with a murmur finalizer: spreads names evenly over 0–360°.
+function hashAngle(name) {
+  let h = 0x811c9dc5;
+  for (const ch of name) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193); }
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+  return Math.round((h >>> 0) / 2 ** 32 * 3600) / 10;
+}
+
+function ownerOf(angle, list) {
   let best = null, bestD = Infinity;
-  for (const id of set) { const d = cw(key.angle, srv(id).angle); if (d < bestD) { bestD = d; best = id; } }
+  for (const s of list) { const d = cw(angle, s.angle); if (d < bestD) { bestD = d; best = s; } }
   return best;
 }
-function assignment(set) { const a = {}; KEYS.forEach(k => a[k.id] = ownerOf(k, set)); return a; }
 
-function arcPath(a0, s) {
-  if (s < 0.5) return '';
-  const [x0, y0] = pt(a0), [x1, y1] = pt(a0 + s);
-  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${s > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+function arcPath(a0, sp) {
+  if (!(sp >= 0.5)) return '';
+  const [x0, y0] = pt(a0), [x1, y1] = pt(a0 + sp);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${sp > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+
+// Short names go inside the dot; longer ones sit just outside (servers) or inside (keys) the ring.
+function label(name, angle, r, outward, fill, level = 0) {
+  if (name.length <= 3) { const [x, y] = pt(angle); return `<text x="${x}" y="${y}" fill="${fill}">${esc(name)}</text>`; }
+  const d = r + 22 + level * 16, [x, y] = pt(angle, R + (outward ? d : -d));
+  return `<text x="${x}" y="${y}" fill="var(--ink)">${esc(name)}</text>`;
+}
+
+// Names that land close together get their labels stacked so they don't overlap.
+function labelLevels(items) {
+  const lv = {}, long = items.filter(x => x.name.length > 3).sort((a, b) => a.angle - b.angle);
+  long.forEach((x, i) => {
+    const prev = long[i - 1];
+    lv[x.name] = prev && x.angle - prev.angle < 9 ? (lv[prev.name] + 1) % 3 : 0;
+  });
+  return lv;
 }
 
 function draw() {
   let h = `<circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="var(--ring)" stroke-width="3" opacity=".55"/>`;
-  for (const k of KEYS)
-    h += `<path d="${arcPath(k.angle, span[k.id])}" fill="none" stroke="${arcColor[k.id]}" stroke-width="7" stroke-linecap="round" opacity=".9"/>`;
-  for (const s of SERVERS) {
-    const o = fade[s.id] ?? (active.has(s.id) ? 1 : 0);
+  for (const k of keys)
+    h += `<path d="${arcPath(k.angle, span[k.name])}" fill="none" stroke="${arcColor[k.name]}" stroke-width="7" stroke-linecap="round" opacity=".9"/>`;
+  const all = leaving ? [...servers, leaving] : servers, sl = labelLevels(all), kl = labelLevels(keys);
+  for (const s of all) {
+    const o = fade[s.name] ?? 1;
     if (o <= 0) continue;
-    const [x, y] = pt(s.angle);
-    h += `<g class="srv" data-id="${s.id}" opacity="${o}" role="button" aria-label="Remove server ${s.id}">
-      <title>Click to remove s${s.id}</title>
-      <circle cx="${x}" cy="${y}" r="${12 + 5 * o}" fill="${s.color}"/>
-      <text x="${x}" y="${y}" fill="#17202B">s${s.id}</text></g>`;
+    const [x, y] = pt(s.angle), r = 12 + 5 * o;
+    h += `<g class="srv" data-name="${esc(s.name)}" opacity="${o}"><title>Click to remove ${esc(s.name)}</title>
+      <circle cx="${x}" cy="${y}" r="${r}" fill="${s.color}"/>${label(s.name, s.angle, 17, true, '#17202B', sl[s.name])}</g>`;
   }
-  for (const k of KEYS) {
-    const [x, y] = pt(k.angle);
-    const hi = moved.has(k.id);
-    h += `<circle cx="${x}" cy="${y}" r="14" fill="var(--surface)" stroke="${hi ? 'var(--req)' : 'var(--ink)'}" stroke-width="${hi ? 4 : 3}"/>
-      <text x="${x}" y="${y}" fill="var(--ink)">k${k.id}</text>`;
+  for (const k of keys) {
+    const [x, y] = pt(k.angle), hi = moved.has(k.name), short = k.name.length <= 3;
+    h += `<circle cx="${x}" cy="${y}" r="${short ? 14 : 8}" fill="var(--surface)" stroke="${hi ? 'var(--req)' : 'var(--ink)'}" stroke-width="${hi ? 4 : 3}"/>
+      ${label(k.name, k.angle, 14, false, 'var(--ink)', kl[k.name])}`;
   }
   $('ring').innerHTML = h;
 }
 
-function renderPanel() {
-  const ids = [...active].sort((a, b) => a - b);
-  $('chips').innerHTML = ids.map(id => `<span class="chip"><span class="dot" style="background:${srv(id).color}"></span>s${id} · ${srv(id).angle}°
-    <button data-rm="${id}" aria-label="Remove s${id}" ${active.size <= 1 ? 'disabled' : ''}>×</button></span>`).join('');
-  const own = assignment(active);
-  $('keys').innerHTML = KEYS.map(k => `<tr class="${moved.has(k.id) ? 'moved' : ''}"><td>k${k.id}</td><td>${k.angle}°</td>
-    <td><span class="dot" style="background:${srv(own[k.id]).color}"></span>s${own[k.id]}</td></tr>`).join('');
-  $('add').disabled = active.size >= SERVERS.length;
+function nextName(prefix, list) {
+  for (let i = 0; ; i++) if (!list.some(x => x.name === prefix + i)) return prefix + i;
 }
 
-// Change the server set and animate each key's arc from its old server to its new one.
-function change(next, enter, leave) {
-  const before = assignment(active), after = assignment(next);
-  const from = {}, to = {};
-  KEYS.forEach(k => { from[k.id] = span[k.id]; to[k.id] = cw(k.angle, srv(after[k.id]).angle); });
-  moved = new Set(KEYS.filter(k => before[k.id] !== after[k.id]).map(k => k.id));
-  active = next;
+function renderPanel() {
+  $('chips').innerHTML = servers.map(s => `<span class="chip"><span class="dot" style="background:${s.color}"></span>${esc(s.name)} · ${fmt(s.angle)}
+    <button data-rm="${esc(s.name)}" aria-label="Remove ${esc(s.name)}" ${servers.length <= 1 ? 'disabled' : ''}>×</button></span>`).join('');
+  $('keys').innerHTML = keys.map(k => {
+    const o = ownerOf(k.angle, servers);
+    return `<tr class="${moved.has(k.name) ? 'moved' : ''}"><td>${esc(k.name)}</td><td>${fmt(k.angle)}</td>
+      <td><span class="dot" style="background:${o.color}"></span>${esc(o.name)}</td>
+      <td class="rm"><button data-rmkey="${esc(k.name)}" aria-label="Remove key ${esc(k.name)}">×</button></td></tr>`;
+  }).join('');
+  $('srv-name').placeholder = `server name, e.g. ${nextName('s', servers)}`;
+  $('key-name').placeholder = `key name, e.g. ${nextName('k', keys)}`;
+}
+
+// Apply a new server list and animate each key's arc from its old server to its new one.
+function change(nextServers, { enter, leave, newKey } = {}) {
+  const from = {}, to = {}, after = {};
+  moved = new Set();
+  for (const k of keys) {
+    const was = ownerOf(k.angle, servers), now = ownerOf(k.angle, nextServers);
+    after[k.name] = now;
+    from[k.name] = k.name === newKey ? 0 : span[k.name];
+    to[k.name] = cw(k.angle, now.angle);
+    if (k.name === newKey || was !== now) moved.add(k.name);
+  }
+  servers = nextServers; leaving = leave || null;
   renderPanel();
   if (anim) cancelAnimationFrame(anim);
   const t0 = performance.now();
   const step = now => {
     const t = Math.max(0, Math.min(1, (now - t0) / DUR)), e = t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-    KEYS.forEach(k => {
-      span[k.id] = from[k.id] + (to[k.id] - from[k.id]) * e;
-      arcColor[k.id] = srv(after[k.id]).color;
-    });
+    for (const k of keys) { span[k.name] = from[k.name] + (to[k.name] - from[k.name]) * e; arcColor[k.name] = after[k.name].color; }
     fade = {};
-    if (enter != null) fade[enter] = e;
-    if (leave != null) fade[leave] = 1 - e;
+    if (enter) fade[enter.name] = e;
+    if (leave) fade[leave.name] = 1 - e;
     draw();
-    if (t < 1) anim = requestAnimationFrame(step); else { anim = null; fade = {}; draw(); }
+    if (t < 1) anim = requestAnimationFrame(step); else { anim = null; fade = {}; leaving = null; draw(); }
   };
   anim = requestAnimationFrame(step);
 }
 
-function addServer() {
-  const s = SERVERS.find(s => !active.has(s.id));
-  if (!s) return;
-  const next = new Set(active); next.add(s.id);
-  change(next, s.id, null);
+function readName(input, prefix, list) {
+  const name = input.value.trim() || nextName(prefix, list);
+  const taken = [...servers, ...keys].find(x => x.name === name);
+  if (taken) { $('err').textContent = `"${name}" is already on the ring.`; return null; }
+  $('err').textContent = ''; input.value = '';
+  return name;
 }
 
-function removeServer(id) {
-  if (!active.has(id) || active.size <= 1) return;
-  const next = new Set(active); next.delete(id);
-  change(next, null, id);
+function addServer(name) {
+  const used = new Set(servers.map(s => s.color));
+  const color = PALETTE.find(c => !used.has(c)) || PALETTE[servers.length % PALETTE.length];
+  const s = { name, angle: hashAngle(name), color };
+  change([...servers, s], { enter: s });
+}
+
+function removeServer(name) {
+  const s = servers.find(x => x.name === name);
+  if (!s || servers.length <= 1) return;
+  change(servers.filter(x => x !== s), { leave: s });
+}
+
+function addKey(name) {
+  keys.push({ name, angle: hashAngle(name) });
+  change(servers, { newKey: name });
+}
+
+function removeKey(name) {
+  keys = keys.filter(k => k.name !== name);
+  moved.delete(name);
+  renderPanel(); draw();
 }
 
 function reset() {
   if (anim) cancelAnimationFrame(anim), anim = null;
-  active = new Set(START); moved = new Set(); fade = {};
-  const own = assignment(active);
-  KEYS.forEach(k => { span[k.id] = cw(k.angle, srv(own[k.id]).angle); arcColor[k.id] = srv(own[k.id]).color; });
+  servers = START_SERVERS.map(([name, angle], i) => ({ name, angle, color: PALETTE[i] }));
+  keys = START_KEYS.map(([name, angle]) => ({ name, angle }));
+  leaving = null; moved = new Set(); fade = {}; span = {}; arcColor = {};
+  for (const k of keys) { const o = ownerOf(k.angle, servers); span[k.name] = cw(k.angle, o.angle); arcColor[k.name] = o.color; }
+  $('err').textContent = '';
   renderPanel(); draw();
 }
 
-$('add').onclick = addServer;
+$('srv-form').onsubmit = e => { e.preventDefault(); const n = readName($('srv-name'), 's', servers); if (n) addServer(n); };
+$('key-form').onsubmit = e => { e.preventDefault(); const n = readName($('key-name'), 'k', keys); if (n) addKey(n); };
 $('reset').onclick = reset;
-$('chips').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) removeServer(+b.dataset.rm); };
-$('ring').onclick = e => { const g = e.target.closest('.srv'); if (g) removeServer(+g.dataset.id); };
+$('chips').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) removeServer(b.dataset.rm); };
+$('keys').onclick = e => { const b = e.target.closest('[data-rmkey]'); if (b) removeKey(b.dataset.rmkey); };
+$('ring').onclick = e => { const g = e.target.closest('.srv'); if (g) removeServer(g.dataset.name); };
 reset();
 
 // Editable text: edits are stored per viewer in localStorage; the published page stays unchanged.
