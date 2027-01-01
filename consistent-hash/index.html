@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Consistent Hashing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #F2F4F7; --surface: #FFFFFF; --surface-2: #E9EDF2; --ink: #17202B; --muted: #5A6577;
+  --line: #D3DAE3; --ring: #8A94A3; --req: #2E6CB0; --tint: rgba(46,108,176,.10);
+  --f-display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E131A; --surface: #151C26; --surface-2: #1C2531; --ink: #E5EAF1; --muted: #93A0B3;
+    --line: #2A3543; --ring: #5C6878; --req: #6EA6E6; --tint: rgba(110,166,230,.13); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E131A; --surface: #151C26; --surface-2: #1C2531; --ink: #E5EAF1; --muted: #93A0B3;
+  --line: #2A3543; --ring: #5C6878; --req: #6EA6E6; --tint: rgba(110,166,230,.13); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--f-body);
+  padding: 28px max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px)); }
+.wrap { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1, h2 { font-family: var(--f-display); margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.05; }
+h2 { font-size: 17px; }
+p { margin: 0; }
+a { color: var(--req); }
+.back { font: 500 13px var(--f-mono); text-decoration: none; }
+.eyebrow { font: 500 12px var(--f-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.lede { color: var(--muted); font-size: 16px; max-width: 66ch; }
+header { display: flex; flex-direction: column; gap: 10px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+.stage { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 760px) { .stage { grid-template-columns: 1fr; } }
+svg#ring { width: 100%; max-width: 460px; height: auto; display: block; margin: 0 auto; }
+svg text { font-family: var(--f-mono); font-weight: 600; font-size: 13px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+svg .srv { cursor: pointer; }
+svg .srv:hover circle { stroke: var(--ink); stroke-width: 2; }
+.panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.rule { background: var(--tint); border-left: 3px solid var(--req); border-radius: 6px; padding: 10px 12px; font-size: 14px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+button { font: 500 14px/1 var(--f-body); cursor: pointer; border-radius: 7px; padding: 10px 14px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--req); border-color: var(--req); color: var(--surface); }
+button:focus-visible { outline: 2px solid var(--req); outline-offset: 2px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: 999px;
+  border: 1px solid var(--line); font: 500 13px var(--f-mono); }
+.chip .dot { width: 10px; height: 10px; border-radius: 50%; }
+.chip button { padding: 3px 7px; font-size: 12px; border-radius: 999px; }
+table { width: 100%; border-collapse: collapse; font: 13px var(--f-mono); }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+th { font: 500 11px var(--f-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+tr.moved td { background: var(--tint); }
+td .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.status { font-size: 14px; min-height: 3.1em; }
+.status b { font-family: var(--f-mono); font-weight: 600; }
+.label { display: block; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="back" href="../">← System Visual</a>
+    <span class="eyebrow">Consistent hashing</span>
+    <h1>The hash ring</h1>
+    <p class="lede">Servers and keys are hashed onto the same ring. Add or remove a server and see which keys move. Only the keys next to that server change owner. Every other key stays put.</p>
+  </header>
+
+  <section class="card stage">
+    <svg id="ring" viewBox="0 0 400 400" role="img" aria-label="Hash ring with servers and keys"></svg>
+
+    <div class="panel">
+      <p class="rule"><strong>Rule:</strong> start at a key, walk clockwise, and the first server you reach owns it.</p>
+
+      <div class="row">
+        <button class="primary" id="add">Add server</button>
+        <button id="reset">Reset</button>
+      </div>
+
+      <div>
+        <span class="eyebrow label">Servers · click × or a server on the ring to remove it</span>
+        <div class="chips" id="chips"></div>
+      </div>
+
+      <p class="status" id="status" aria-live="polite">Four servers, four keys. Each colored arc shows a key walking clockwise to its server.</p>
+
+      <table>
+        <thead><tr><th>Key</th><th>Position</th><th>Server</th></tr></thead>
+        <tbody id="keys"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+// Fixed ring positions in degrees, clockwise from the top. s0–s3 and k0–k3 follow the classic figure.
+// s4–s7 are placed so that each one added takes over exactly one key.
+const SERVERS = [
+  { id: 0, angle: 45,  color: '#C3A6D0' },
+  { id: 1, angle: 135, color: '#38B6DB' },
+  { id: 2, angle: 225, color: '#F27BEA' },
+  { id: 3, angle: 315, color: '#FDB46A' },
+  { id: 4, angle: 15,  color: '#7CCB8F' },
+  { id: 5, angle: 205, color: '#F08A80' },
+  { id: 6, angle: 298, color: '#E9CF5B' },
+  { id: 7, angle: 123, color: '#9AA8F0' },
+];
+const KEYS = [
+  { id: 0, angle: 350 },
+  { id: 1, angle: 110 },
+  { id: 2, angle: 190 },
+  { id: 3, angle: 280 },
+];
+const START = [0, 1, 2, 3];
+const C = 200, R = 150, DUR = 650;
+
+let active = new Set(START);
+let span = {};          // drawn clockwise span (degrees) from each key to its server
+let arcColor = {};
+let fade = {};          // server id -> opacity during enter/leave
+let moved = new Set();
+let anim = null;
+
+const $ = id => document.getElementById(id);
+const srv = id => SERVERS[id];
+const cw = (from, to) => ((to - from) % 360 + 360) % 360;
+const pt = (deg, r = R) => [C + r * Math.sin(deg * Math.PI / 180), C - r * Math.cos(deg * Math.PI / 180)];
+
+function ownerOf(key, set) {
+  let best = null, bestD = Infinity;
+  for (const id of set) { const d = cw(key.angle, srv(id).angle); if (d < bestD) { bestD = d; best = id; } }
+  return best;
+}
+function assignment(set) { const a = {}; KEYS.forEach(k => a[k.id] = ownerOf(k, set)); return a; }
+
+function arcPath(a0, s) {
+  if (s < 0.5) return '';
+  const [x0, y0] = pt(a0), [x1, y1] = pt(a0 + s);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${s > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+
+function draw() {
+  let h = `<circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="var(--ring)" stroke-width="3" opacity=".55"/>`;
+  for (const k of KEYS)
+    h += `<path d="${arcPath(k.angle, span[k.id])}" fill="none" stroke="${arcColor[k.id]}" stroke-width="7" stroke-linecap="round" opacity=".9"/>`;
+  for (const s of SERVERS) {
+    const o = fade[s.id] ?? (active.has(s.id) ? 1 : 0);
+    if (o <= 0) continue;
+    const [x, y] = pt(s.angle);
+    h += `<g class="srv" data-id="${s.id}" opacity="${o}" role="button" aria-label="Remove server ${s.id}">
+      <title>Click to remove s${s.id}</title>
+      <circle cx="${x}" cy="${y}" r="${12 + 5 * o}" fill="${s.color}"/>
+      <text x="${x}" y="${y}" fill="#17202B">s${s.id}</text></g>`;
+  }
+  for (const k of KEYS) {
+    const [x, y] = pt(k.angle);
+    const hi = moved.has(k.id);
+    h += `<circle cx="${x}" cy="${y}" r="14" fill="var(--surface)" stroke="${hi ? 'var(--req)' : 'var(--ink)'}" stroke-width="${hi ? 4 : 3}"/>
+      <text x="${x}" y="${y}" fill="var(--ink)">k${k.id}</text>`;
+  }
+  $('ring').innerHTML = h;
+}
+
+function renderPanel() {
+  const ids = [...active].sort((a, b) => a - b);
+  $('chips').innerHTML = ids.map(id => `<span class="chip"><span class="dot" style="background:${srv(id).color}"></span>s${id} · ${srv(id).angle}°
+    <button data-rm="${id}" aria-label="Remove s${id}" ${active.size <= 1 ? 'disabled' : ''}>×</button></span>`).join('');
+  const own = assignment(active);
+  $('keys').innerHTML = KEYS.map(k => `<tr class="${moved.has(k.id) ? 'moved' : ''}"><td>k${k.id}</td><td>${k.angle}°</td>
+    <td><span class="dot" style="background:${srv(own[k.id]).color}"></span>s${own[k.id]}</td></tr>`).join('');
+  $('add').disabled = active.size >= SERVERS.length;
+}
+
+// Change the server set and animate each key's arc from its old server to its new one.
+function change(next, enter, leave) {
+  const before = assignment(active), after = assignment(next);
+  const from = {}, to = {};
+  KEYS.forEach(k => { from[k.id] = span[k.id]; to[k.id] = cw(k.angle, srv(after[k.id]).angle); });
+  moved = new Set(KEYS.filter(k => before[k.id] !== after[k.id]).map(k => k.id));
+  const movedList = [...moved].map(id => `<b>k${id}</b> s${before[id]} → s${after[id]}`);
+  active = next;
+  renderPanel();
+  if (anim) cancelAnimationFrame(anim);
+  const t0 = performance.now();
+  const step = now => {
+    const t = Math.max(0, Math.min(1, (now - t0) / DUR)), e = t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+    KEYS.forEach(k => {
+      span[k.id] = from[k.id] + (to[k.id] - from[k.id]) * e;
+      arcColor[k.id] = srv(after[k.id]).color;
+    });
+    fade = {};
+    if (enter != null) fade[enter] = e;
+    if (leave != null) fade[leave] = 1 - e;
+    draw();
+    if (t < 1) anim = requestAnimationFrame(step); else { anim = null; fade = {}; draw(); }
+  };
+  anim = requestAnimationFrame(step);
+  return { movedList, after };
+}
+
+function summary(movedList) {
+  return movedList.length
+    ? `Moved ${movedList.length} of ${KEYS.length} keys: ${movedList.join(', ')}.`
+    : `No keys moved.`;
+}
+
+function addServer() {
+  const s = SERVERS.find(s => !active.has(s.id));
+  if (!s) return;
+  const next = new Set(active); next.add(s.id);
+  const others = [...active];
+  const prev = others.reduce((b, id) => cw(srv(id).angle, s.angle) < cw(srv(b).angle, s.angle) ? id : b, others[0]);
+  const succ = ownerOf({ angle: s.angle }, active);
+  const { movedList } = change(next, s.id, null);
+  $('status').innerHTML = `Added <b>s${s.id}</b> at ${s.angle}°. It takes the keys between <b>s${prev}</b> and itself, which used to go to <b>s${succ}</b>. ${summary(movedList)}`;
+}
+
+function removeServer(id) {
+  if (!active.has(id) || active.size <= 1) return;
+  const next = new Set(active); next.delete(id);
+  const succ = ownerOf({ angle: srv(id).angle }, next);
+  const { movedList } = change(next, null, id);
+  $('status').innerHTML = `Removed <b>s${id}</b>. Its keys continue clockwise to the next server, <b>s${succ}</b>. ${summary(movedList)}`;
+}
+
+function reset() {
+  if (anim) cancelAnimationFrame(anim), anim = null;
+  active = new Set(START); moved = new Set(); fade = {};
+  const own = assignment(active);
+  KEYS.forEach(k => { span[k.id] = cw(k.angle, srv(own[k.id]).angle); arcColor[k.id] = srv(own[k.id]).color; });
+  $('status').textContent = 'Four servers, four keys. Each colored arc shows a key walking clockwise to its server.';
+  renderPanel(); draw();
+}
+
+$('add').onclick = addServer;
+$('reset').onclick = reset;
+$('chips').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) removeServer(+b.dataset.rm); };
+$('ring').onclick = e => { const g = e.target.closest('.srv'); if (g) removeServer(+g.dataset.id); };
+reset();
+</script>
+</body>
+</html>
