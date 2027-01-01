@@ -77,10 +77,11 @@ td.rm button { padding: 3px 7px; font-size: 12px; border-radius: 999px; }
 button.link { background: none; border: 0; padding: 0; color: var(--req); font-size: 13px; text-decoration: underline; }
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .topbar button { padding: 7px 11px; font-size: 13px; }
-#edit[aria-pressed="true"] { background: var(--req); border-color: var(--req); color: var(--surface); }
-.edit-hint { font-size: 13px; color: var(--muted); }
-body.editing [data-edit] { outline: 1px dashed var(--muted); outline-offset: 4px; border-radius: 4px; cursor: text; }
-body.editing [data-edit]:focus { outline: 2px solid var(--req); }
+.edit-hint { font-size: 13px; color: var(--muted); align-self: center; }
+[data-edit] { border-radius: 4px; cursor: text; outline-offset: 4px; }
+[data-edit]:hover { outline: 1px dashed var(--muted); }
+[data-edit]:focus { outline: 2px solid var(--req); }
+.notes h2 + ul + h2 { margin-top: 20px; }
 .notes ul { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; max-width: 72ch; }
 </style>
 </head>
@@ -88,8 +89,7 @@ body.editing [data-edit]:focus { outline: 2px solid var(--req); }
 <div class="wrap">
   <header>
     <div class="topbar"><a class="back" href="../">← System Visual</a>
-      <span class="row"><button id="edit" aria-pressed="false">Edit text</button><button id="restore" hidden>Restore original</button></span></div>
-    <p class="edit-hint" id="edit-hint" hidden>Click any text to edit it. Changes are saved in this browser only.</p>
+      <span class="row"><span class="edit-hint">Click any text to edit it</span><button id="restore" hidden>Restore original</button></span></div>
     <span class="eyebrow">Consistent hashing</span>
     <h1 data-edit="title">The hash ring</h1>
     <p class="lede" data-edit="lede">Servers and keys are hashed onto the same ring. Add or remove a server and see which keys move. Only the keys next to that server change owner. Every other key stays put.</p>
@@ -128,6 +128,14 @@ body.editing [data-edit]:focus { outline: 2px solid var(--req); }
     <ul data-edit="notes">
       <li>Map servers and keys on to the ring using a uniformly distributed hash function.</li>
       <li>To find out which server a key is mapped to, go clockwise from the key position until the first server on the ring is found.</li>
+    </ul>
+    <h2 data-edit="used-title">Used in real systems</h2>
+    <ul data-edit="used">
+      <li>Partitioning component of Amazon’s Dynamo database</li>
+      <li>Data partitioning across the cluster in Apache Cassandra</li>
+      <li>Discord chat application</li>
+      <li>Akamai content delivery network</li>
+      <li>Maglev network load balancer</li>
     </ul>
   </section>
 </div>
@@ -314,19 +322,12 @@ const save = data => { try { localStorage.setItem(STORE, JSON.stringify(data)); 
 let saved = load();
 editables.forEach(el => { if (saved[el.dataset.edit] != null) el.innerHTML = saved[el.dataset.edit]; });
 const syncRestore = () => { $('restore').hidden = !Object.keys(saved).length; };
-function setEditing(on) {
-  document.body.classList.toggle('editing', on);
-  editables.forEach(el => on ? el.setAttribute('contenteditable', 'true') : el.removeAttribute('contenteditable'));
-  $('edit').setAttribute('aria-pressed', on);
-  $('edit').textContent = on ? 'Done' : 'Edit text';
-  $('edit-hint').hidden = !on;
-}
+editables.forEach(el => { el.setAttribute('contenteditable', 'true'); el.spellcheck = false; });
 editables.forEach(el => el.addEventListener('input', () => {
   const k = el.dataset.edit;
   if (el.innerHTML === original[k]) delete saved[k]; else saved[k] = el.innerHTML;
   save(saved); syncRestore();
 }));
-$('edit').onclick = () => setEditing(!document.body.classList.contains('editing'));
 $('restore').onclick = () => {
   editables.forEach(el => el.innerHTML = original[el.dataset.edit]);
   saved = {}; save(saved); syncRestore();
