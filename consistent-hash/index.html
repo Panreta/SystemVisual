@@ -130,6 +130,11 @@ button.link { background: none; border: 0; padding: 0; color: var(--req); font-s
       <li>Map servers and keys on to the ring using a uniformly distributed hash function.</li>
       <li>To find out which server a key is mapped to, go clockwise from the key position until the first server on the ring is found.</li>
     </ul>
+    <h2 data-edit="issues-title">Two problems with the basic approach</h2>
+    <ul data-edit="issues">
+      <li>It is impossible to keep the same size of partitions on the ring for all servers considering a server can be added or removed.</li>
+      <li>It is possible to have a non-uniform key distribution on the ring.</li>
+    </ul>
     <h2 data-edit="used-title">Used in real systems</h2>
     <ul data-edit="used">
       <li>Partitioning component of Amazon’s Dynamo database</li>
