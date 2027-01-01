@@ -29,7 +29,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--f-body);
   padding: 28px max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px)); }
-.wrap { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
 h1, h2 { font-family: var(--f-display); margin: 0; letter-spacing: -0.01em; }
 h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.05; }
 h2 { font-size: 17px; }
@@ -40,9 +40,9 @@ a { color: var(--req); }
 .lede { color: var(--muted); font-size: 16px; max-width: 66ch; }
 header { display: flex; flex-direction: column; gap: 10px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
-.stage { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; }
-@media (max-width: 760px) { .stage { grid-template-columns: 1fr; } }
-svg#ring { width: 100%; max-width: 460px; height: auto; display: block; margin: 0 auto; }
+.stage { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 860px) { .stage { grid-template-columns: 1fr; } }
+svg#ring { width: 100%; max-width: 720px; height: auto; display: block; margin: 0 auto; }
 svg text { font-family: var(--f-mono); font-weight: 600; font-size: 13px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 svg .srv { cursor: pointer; }
 svg .srv:hover circle { stroke: var(--ink); stroke-width: 2; }
@@ -65,26 +65,32 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
 th { font: 500 11px var(--f-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 tr.moved td { background: var(--tint); }
 td .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
-.status { font-size: 14px; min-height: 3.1em; }
-.status b { font-family: var(--f-mono); font-weight: 600; }
 .label { display: block; margin-bottom: 6px; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.topbar button { padding: 7px 11px; font-size: 13px; }
+#edit[aria-pressed="true"] { background: var(--req); border-color: var(--req); color: var(--surface); }
+.edit-hint { font-size: 13px; color: var(--muted); }
+body.editing [data-edit] { outline: 1px dashed var(--muted); outline-offset: 4px; border-radius: 4px; cursor: text; }
+body.editing [data-edit]:focus { outline: 2px solid var(--req); }
 .notes ul { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; max-width: 72ch; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <a class="back" href="../">← System Visual</a>
+    <div class="topbar"><a class="back" href="../">← System Visual</a>
+      <span class="row"><button id="edit" aria-pressed="false">Edit text</button><button id="restore" hidden>Restore original</button></span></div>
+    <p class="edit-hint" id="edit-hint" hidden>Click any text to edit it. Changes are saved in this browser only.</p>
     <span class="eyebrow">Consistent hashing</span>
-    <h1>The hash ring</h1>
-    <p class="lede">Servers and keys are hashed onto the same ring. Add or remove a server and see which keys move. Only the keys next to that server change owner. Every other key stays put.</p>
+    <h1 data-edit="title">The hash ring</h1>
+    <p class="lede" data-edit="lede">Servers and keys are hashed onto the same ring. Add or remove a server and see which keys move. Only the keys next to that server change owner. Every other key stays put.</p>
   </header>
 
   <section class="card stage">
-    <svg id="ring" viewBox="0 0 400 400" role="img" aria-label="Hash ring with servers and keys"></svg>
+    <svg id="ring" viewBox="0 0 640 640" role="img" aria-label="Hash ring with servers and keys"></svg>
 
     <div class="panel">
-      <p class="rule"><strong>Rule:</strong> start at a key, walk clockwise, and the first server you reach owns it.</p>
+      <p class="rule" data-edit="rule"><strong>Rule:</strong> start at a key, walk clockwise, and the first server you reach owns it.</p>
 
       <div class="row">
         <button class="primary" id="add">Add server</button>
@@ -96,8 +102,6 @@ td .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; ma
         <div class="chips" id="chips"></div>
       </div>
 
-      <p class="status" id="status" aria-live="polite">Four servers, four keys. Each colored arc shows a key walking clockwise to its server.</p>
-
       <table>
         <thead><tr><th>Key</th><th>Position</th><th>Server</th></tr></thead>
         <tbody id="keys"></tbody>
@@ -106,8 +110,8 @@ td .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; ma
   </section>
 
   <section class="card notes">
-    <h2>How it works</h2>
-    <ul>
+    <h2 data-edit="notes-title">How it works</h2>
+    <ul data-edit="notes">
       <li>Map servers and keys on to the ring using a uniformly distributed hash function.</li>
       <li>To find out which server a key is mapped to, go clockwise from the key position until the first server on the ring is found.</li>
     </ul>
@@ -134,7 +138,7 @@ const KEYS = [
   { id: 3, angle: 280 },
 ];
 const START = [0, 1, 2, 3];
-const C = 200, R = 150, DUR = 650;
+const C = 320, R = 270, DUR = 650;
 
 let active = new Set(START);
 let span = {};          // drawn clockwise span (degrees) from each key to its server
@@ -199,7 +203,6 @@ function change(next, enter, leave) {
   const from = {}, to = {};
   KEYS.forEach(k => { from[k.id] = span[k.id]; to[k.id] = cw(k.angle, srv(after[k.id]).angle); });
   moved = new Set(KEYS.filter(k => before[k.id] !== after[k.id]).map(k => k.id));
-  const movedList = [...moved].map(id => `<b>k${id}</b> s${before[id]} → s${after[id]}`);
   active = next;
   renderPanel();
   if (anim) cancelAnimationFrame(anim);
@@ -217,32 +220,19 @@ function change(next, enter, leave) {
     if (t < 1) anim = requestAnimationFrame(step); else { anim = null; fade = {}; draw(); }
   };
   anim = requestAnimationFrame(step);
-  return { movedList, after };
-}
-
-function summary(movedList) {
-  return movedList.length
-    ? `Moved ${movedList.length} of ${KEYS.length} keys: ${movedList.join(', ')}.`
-    : `No keys moved.`;
 }
 
 function addServer() {
   const s = SERVERS.find(s => !active.has(s.id));
   if (!s) return;
   const next = new Set(active); next.add(s.id);
-  const others = [...active];
-  const prev = others.reduce((b, id) => cw(srv(id).angle, s.angle) < cw(srv(b).angle, s.angle) ? id : b, others[0]);
-  const succ = ownerOf({ angle: s.angle }, active);
-  const { movedList } = change(next, s.id, null);
-  $('status').innerHTML = `Added <b>s${s.id}</b> at ${s.angle}°. It takes the keys between <b>s${prev}</b> and itself, which used to go to <b>s${succ}</b>. ${summary(movedList)}`;
+  change(next, s.id, null);
 }
 
 function removeServer(id) {
   if (!active.has(id) || active.size <= 1) return;
   const next = new Set(active); next.delete(id);
-  const succ = ownerOf({ angle: srv(id).angle }, next);
-  const { movedList } = change(next, null, id);
-  $('status').innerHTML = `Removed <b>s${id}</b>. Its keys continue clockwise to the next server, <b>s${succ}</b>. ${summary(movedList)}`;
+  change(next, null, id);
 }
 
 function reset() {
@@ -250,7 +240,6 @@ function reset() {
   active = new Set(START); moved = new Set(); fade = {};
   const own = assignment(active);
   KEYS.forEach(k => { span[k.id] = cw(k.angle, srv(own[k.id]).angle); arcColor[k.id] = srv(own[k.id]).color; });
-  $('status').textContent = 'Four servers, four keys. Each colored arc shows a key walking clockwise to its server.';
   renderPanel(); draw();
 }
 
@@ -259,6 +248,34 @@ $('reset').onclick = reset;
 $('chips').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) removeServer(+b.dataset.rm); };
 $('ring').onclick = e => { const g = e.target.closest('.srv'); if (g) removeServer(+g.dataset.id); };
 reset();
+
+// Editable text: edits are stored per viewer in localStorage; the published page stays unchanged.
+const STORE = 'consistent-hash:text';
+const editables = [...document.querySelectorAll('[data-edit]')];
+const original = Object.fromEntries(editables.map(el => [el.dataset.edit, el.innerHTML]));
+const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
+const save = data => { try { localStorage.setItem(STORE, JSON.stringify(data)); } catch {} };
+let saved = load();
+editables.forEach(el => { if (saved[el.dataset.edit] != null) el.innerHTML = saved[el.dataset.edit]; });
+const syncRestore = () => { $('restore').hidden = !Object.keys(saved).length; };
+function setEditing(on) {
+  document.body.classList.toggle('editing', on);
+  editables.forEach(el => on ? el.setAttribute('contenteditable', 'true') : el.removeAttribute('contenteditable'));
+  $('edit').setAttribute('aria-pressed', on);
+  $('edit').textContent = on ? 'Done' : 'Edit text';
+  $('edit-hint').hidden = !on;
+}
+editables.forEach(el => el.addEventListener('input', () => {
+  const k = el.dataset.edit;
+  if (el.innerHTML === original[k]) delete saved[k]; else saved[k] = el.innerHTML;
+  save(saved); syncRestore();
+}));
+$('edit').onclick = () => setEditing(!document.body.classList.contains('editing'));
+$('restore').onclick = () => {
+  editables.forEach(el => el.innerHTML = original[el.dataset.edit]);
+  saved = {}; save(saved); syncRestore();
+};
+syncRestore();
 </script>
 </body>
 </html>
