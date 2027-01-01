@@ -44,8 +44,9 @@ header { display: flex; flex-direction: column; gap: 10px; }
 @media (max-width: 860px) { .stage { grid-template-columns: 1fr; } }
 svg#ring { width: 100%; max-width: 720px; height: auto; display: block; margin: 0 auto; }
 svg text { font-family: var(--f-mono); font-weight: 600; font-size: 13px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-svg .srv { cursor: pointer; }
+svg .srv, svg .key { cursor: grab; touch-action: none; }
 svg .srv:hover circle { stroke: var(--ink); stroke-width: 2; }
+svg.dragging, svg.dragging * { cursor: grabbing; }
 .panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .rule { background: var(--tint); border-left: 3px solid var(--req); border-radius: 6px; padding: 10px 12px; font-size: 14px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -106,7 +107,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--req); font-s
         <button class="primary">Add server</button>
       </form>
       <div>
-        <span class="eyebrow label">Servers · click × or a server on the ring to remove it</span>
+        <span class="eyebrow label">Servers · drag on the ring to move · click to remove</span>
         <div class="chips" id="chips"></div>
       </div>
 
@@ -119,7 +120,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--req); font-s
         <thead><tr><th>Key</th><th>Position</th><th>Server</th><th></th></tr></thead>
         <tbody id="keys"></tbody>
       </table>
-      <p class="hint">A new name is placed at hash(name) on the ring. <button class="link" id="reset">Reset</button></p>
+      <p class="hint">A new name is placed at hash(name) on the ring. Drag any server or key to move it. <button class="link" id="reset">Reset</button></p>
     </div>
   </section>
 
@@ -208,13 +209,14 @@ function draw() {
     const o = fade[s.name] ?? 1;
     if (o <= 0) continue;
     const [x, y] = pt(s.angle), r = 12 + 5 * o;
-    h += `<g class="srv" data-name="${esc(s.name)}" opacity="${o}"><title>Click to remove ${esc(s.name)}</title>
+    h += `<g class="srv" data-name="${esc(s.name)}" opacity="${o}"><title>Drag to move · click to remove ${esc(s.name)}</title>
       <circle cx="${x}" cy="${y}" r="${r}" fill="${s.color}"/>${label(s.name, s.angle, 17, true, '#17202B', sl[s.name])}</g>`;
   }
   for (const k of keys) {
     const [x, y] = pt(k.angle), hi = moved.has(k.name), short = k.name.length <= 3;
-    h += `<circle cx="${x}" cy="${y}" r="${short ? 14 : 8}" fill="var(--surface)" stroke="${hi ? 'var(--req)' : 'var(--ink)'}" stroke-width="${hi ? 4 : 3}"/>
-      ${label(k.name, k.angle, 14, false, 'var(--ink)', kl[k.name])}`;
+    h += `<g class="key" data-name="${esc(k.name)}"><title>Drag to move ${esc(k.name)}</title>
+      <circle cx="${x}" cy="${y}" r="${short ? 14 : 8}" fill="var(--surface)" stroke="${hi ? 'var(--req)' : 'var(--ink)'}" stroke-width="${hi ? 4 : 3}"/>
+      ${label(k.name, k.angle, 14, false, 'var(--ink)', kl[k.name])}</g>`;
   }
   $('ring').innerHTML = h;
 }
@@ -310,7 +312,49 @@ $('key-form').onsubmit = e => { e.preventDefault(); const n = readName($('key-na
 $('reset').onclick = reset;
 $('chips').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) removeServer(b.dataset.rm); };
 $('keys').onclick = e => { const b = e.target.closest('[data-rmkey]'); if (b) removeKey(b.dataset.rmkey); };
-$('ring').onclick = e => { const g = e.target.closest('.srv'); if (g) removeServer(g.dataset.name); };
+
+// Dragging: move a server or key around the ring. A press without movement on a server removes it.
+let drag = null;
+const ringAngle = e => {
+  const p = new DOMPoint(e.clientX, e.clientY).matrixTransform($('ring').getScreenCTM().inverse());
+  return (Math.round(Math.atan2(p.x - C, C - p.y) * 180 / Math.PI) + 360) % 360;
+};
+function settle() {
+  if (anim) cancelAnimationFrame(anim), anim = null;
+  fade = {}; leaving = null;
+  for (const k of keys) { const o = ownerOf(k.angle, servers); span[k.name] = cw(k.angle, o.angle); arcColor[k.name] = o.color; }
+}
+$('ring').addEventListener('pointerdown', e => {
+  const g = e.target.closest('.srv, .key');
+  if (!g) return;
+  const isSrv = g.classList.contains('srv');
+  const item = (isSrv ? servers : keys).find(x => x.name === g.dataset.name);
+  if (!item) return;
+  e.preventDefault();
+  $('ring').setPointerCapture(e.pointerId);
+  drag = { item, isSrv, x: e.clientX, y: e.clientY, active: false,
+    start: Object.fromEntries(keys.map(k => [k.name, ownerOf(k.angle, servers)])) };
+});
+$('ring').addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (!drag.active && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+  if (!drag.active) { drag.active = true; settle(); $('ring').classList.add('dragging'); }
+  drag.item.angle = ringAngle(e);
+  settle();
+  moved = drag.isSrv
+    ? new Set(keys.filter(k => ownerOf(k.angle, servers) !== drag.start[k.name]).map(k => k.name))
+    : new Set([drag.item.name]);
+  renderPanel(); draw();
+});
+const endDrag = e => {
+  if (!drag) return;
+  const { item, isSrv, active } = drag;
+  drag = null;
+  $('ring').classList.remove('dragging');
+  if (e.type === 'pointerup' && !active && isSrv) removeServer(item.name);
+};
+$('ring').addEventListener('pointerup', endDrag);
+$('ring').addEventListener('pointercancel', endDrag);
 reset();
 
 // Editable text: edits are stored per viewer in localStorage; the published page stays unchanged.
