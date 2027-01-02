@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Key-Value Store</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #F2F4F7; --surface: #FFFFFF; --surface-2: #E9EDF2; --ink: #17202B; --muted: #5A6577;
+  --line: #D3DAE3; --req: #2E6CB0; --ok: #2B9653; --bad: #D2382A; --wait: #B97C0A;
+  --tint: rgba(46,108,176,.10); --bad-tint: rgba(210,56,42,.10); --ok-tint: rgba(43,150,83,.10);
+  --f-display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E131A; --surface: #151C26; --surface-2: #1C2531; --ink: #E5EAF1; --muted: #93A0B3;
+    --line: #2A3543; --req: #6EA6E6; --ok: #4CC47B; --bad: #FF6A5C; --wait: #E8B24B;
+    --tint: rgba(110,166,230,.13); --bad-tint: rgba(255,106,92,.13); --ok-tint: rgba(76,196,123,.13); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E131A; --surface: #151C26; --surface-2: #1C2531; --ink: #E5EAF1; --muted: #93A0B3;
+  --line: #2A3543; --req: #6EA6E6; --ok: #4CC47B; --bad: #FF6A5C; --wait: #E8B24B;
+  --tint: rgba(110,166,230,.13); --bad-tint: rgba(255,106,92,.13); --ok-tint: rgba(76,196,123,.13); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 var(--f-body);
+  padding: 28px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px)); }
+.wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+h1, h2, h3 { font-family: var(--f-display); margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.05; }
+h2 { font-size: 24px; line-height: 1.15; }
+h3 { font-size: 18px; margin-top: 8px; }
+p { margin: 0; }
+a { color: var(--req); }
+code, .mono { font-family: var(--f-mono); font-size: .92em; }
+.back { font: 500 13px var(--f-mono); text-decoration: none; }
+.eyebrow { font: 500 12px var(--f-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.lede { color: var(--muted); font-size: 16px; max-width: 66ch; }
+header { display: flex; flex-direction: column; gap: 10px; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.topbar .row { align-items: center; }
+.edit-hint { font-size: 13px; color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 22px; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.part.cap { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+@media (max-width: 900px) { .part, .part.cap { grid-template-columns: 1fr; } }
+.prose { display: flex; flex-direction: column; gap: 14px; max-width: 68ch; min-width: 0; }
+.prose ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.prose table { border-collapse: collapse; font-size: 14px; width: 100%; }
+.prose th, .prose td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.prose thead th { font: 600 12px var(--f-mono); color: var(--muted); }
+.prose tbody th { font-weight: 600; color: var(--muted); }
+[data-edit] { border-radius: 4px; cursor: text; outline-offset: 3px; }
+[data-edit]:hover { outline: 1px dashed var(--muted); }
+[data-edit]:focus { outline: 2px solid var(--req); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+button { font: 500 14px/1 var(--f-body); cursor: pointer; border-radius: 7px; padding: 9px 13px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--req); border-color: var(--req); color: var(--surface); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--req); outline-offset: 2px; }
+input, select { font: 14px var(--f-mono); padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); min-width: 0; }
+button.play { align-self: flex-start; font: 600 13px var(--f-mono); padding: 8px 12px; background: var(--tint);
+  border-color: transparent; color: var(--req); }
+button.play:hover:not(:disabled) { border-color: var(--req); }
+.seg { display: inline-flex; justify-self: start; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 8px 12px; }
+.seg button[aria-pressed="true"] { background: var(--req); color: var(--surface); }
+.label { font: 500 11px var(--f-mono); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.out { font: 13px/1.5 var(--f-mono); background: var(--surface-2); border-radius: 8px; padding: 10px 12px; min-height: 2.6em; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+
+/* Part 1: single server */
+.demo { display: flex; flex-direction: column; gap: 14px; background: var(--surface-2); border-radius: 10px; padding: 16px; min-width: 0; }
+.demo .out { background: var(--surface); }
+.kv-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.kv-form .row { grid-column: 1 / -1; }
+.store { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.box-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.slots { display: grid; gap: 5px; }
+.slot { font: 13px var(--f-mono); display: flex; justify-content: space-between; gap: 10px; padding: 6px 9px; border-radius: 6px;
+  background: var(--tint); border: 1px solid transparent; overflow: hidden; }
+.slot .v { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot.empty { background: none; border: 1px dashed var(--line); color: var(--muted); justify-content: center; }
+.slot.disk { background: var(--surface-2); }
+.slot.flash { border-color: var(--req); }
+
+/* Part 2: CAP simulator */
+.sim-col { position: sticky; top: 14px; min-width: 0; }
+@media (max-width: 900px) { .sim-col { position: static; order: -1; } }
+.sim { background: var(--surface-2); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+svg#net { width: 100%; height: auto; display: block; background: var(--surface); border-radius: 8px; }
+svg text { font-family: var(--f-mono); text-anchor: middle; dominant-baseline: central; }
+.ctrl { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; }
+.ctrl .row { align-items: center; }
+#log { background: var(--surface); height: 230px; overflow-y: auto; white-space: pre-wrap; }
+#log div { padding: 1px 0; }
+#log .state { color: var(--muted); }
+#log .scene { color: var(--req); font-weight: 600; margin-top: 6px; }
+.truth { font: 13px var(--f-mono); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="topbar"><a class="back" href="../">← System Visual</a>
+      <span class="row"><span class="edit-hint">Click any text to edit it</span><button id="restore" hidden>Restore original</button></span></div>
+    <span class="eyebrow">Key-value store</span>
+    <h1 data-edit="title">Key-Value Store</h1>
+    <p class="lede" data-edit="lede">A key-value store keeps data as pairs: a unique key and the value stored under it. We start with one server, then spread the data over several and meet the CAP theorem.</p>
+  </header>
+
+  <!-- Part 1 -->
+  <section class="card part">
+    <div class="prose" data-prose="single">
+      <span class="eyebrow">Part 1</span>
+      <h2>A single server</h2>
+      <p>On one server, a key-value store is easy to build. Put the pairs in a hash table in memory. Reads and writes take one lookup, and memory is fast.</p>
+      <p>The catch is space. Memory is small and expensive, so all the data may not fit. Two common fixes:</p>
+      <ul>
+        <li><strong>Compress the data</strong> so each pair takes less room.</li>
+        <li><strong>Keep only frequently used data in memory</strong> and move the rest to disk. A read from disk still works, but it is roughly a thousand times slower.</li>
+      </ul>
+      <p>Try it on the right. Memory holds 5 pairs. When a sixth arrives, the least recently used pair moves to disk. Reading a pair from disk brings it back into memory.</p>
+      <p>Even with both fixes, one server fills up eventually, and if it crashes, all the data is gone with it. So we copy the data to several servers. That brings a new problem: the copies have to agree.</p>
+    </div>
+
+    <div class="demo">
+      <form class="kv-form" id="kv-form" autocomplete="off">
+        <input id="kv-key" maxlength="20" placeholder="key" aria-label="Key">
+        <input id="kv-val" maxlength="30" placeholder="value (for put)" aria-label="Value">
+        <div class="row">
+          <button class="primary" data-op="put">put</button>
+          <button data-op="get">get</button>
+          <button data-op="del">delete</button>
+          <button type="button" id="kv-reset">Reset</button>
+        </div>
+      </form>
+      <div class="out" id="kv-out" aria-live="polite">Type a key, then put, get or delete.</div>
+      <div class="store">
+        <div class="box">
+          <div class="box-head"><span class="label">Memory · hash table · fast</span><span class="label" id="mem-count"></span></div>
+          <div class="slots" id="mem"></div>
+        </div>
+        <div class="box">
+          <div class="box-head"><span class="label">Disk · slow</span><span class="label" id="disk-count"></span></div>
+          <div class="slots" id="disk"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Part 2 -->
+  <section class="card part cap">
+    <div class="prose" data-prose="cap">
+      <span class="eyebrow">Part 2</span>
+      <h2>When the network breaks: the CAP theorem through one bank account</h2>
+      <p>Imagine we run a bank. Alice has $100 in her account, and we need to store that number somewhere.</p>
+      <p>One server would do the job until the day it crashes. So we keep the balance on three servers, called n1, n2, and n3. Each one holds a full copy, and a customer can be connected to any of them.</p>
+      <p>On a normal day, Alice withdraws $30:</p>
+      <button class="play" data-scene="normal">▶ Play: withdraw $30</button>
+      <p>All three copies agree, and Alice has her cash.</p>
+
+      <h3>The cable breaks</h3>
+      <p>Now the network link to n3 fails. All three servers are still running, but n1 and n2 can no longer talk to n3.</p>
+      <button class="play" data-scene="break">▶ Play: cut n3's cable</button>
+      <p>Alice walks up to an ATM connected to n1 and asks for $50. Server n1 cannot tell n3 about the withdrawal, so it has two options:</p>
+      <ul>
+        <li>Refuse the withdrawal, so the three copies stay equal.</li>
+        <li>Approve the withdrawal, and accept that n3 now holds an old number.</li>
+      </ul>
+      <p>There is no third option. Let us follow each one.</p>
+
+      <h3>Option one: refuse</h3>
+      <p>The bank's rule is that every write must reach all three servers, or it fails.</p>
+      <button class="play" data-scene="refuse">▶ Play: withdraw $50 (refuse mode)</button>
+      <p>Alice leaves without cash, even though n1 and n2 are perfectly healthy. In exchange, every server still shows the correct balance.</p>
+      <p>Once the link is repaired, she tries again and it works:</p>
+      <button class="play" data-scene="retry">▶ Play: repair, then withdraw $50</button>
+
+      <h3>Option two: approve</h3>
+      <p>Rewind to the moment the cable broke, with $70 in the account. This time the rule is to always answer the customer and update the other servers later.</p>
+      <button class="play" data-scene="approve">▶ Play: withdraw $50 (approve mode)</button>
+      <p>Alice then finds an ATM connected to n3, which still believes she has $70:</p>
+      <button class="play" data-scene="n3">▶ Play: withdraw $70 at n3</button>
+      <p>When the link is repaired, the servers exchange what they missed:</p>
+      <button class="play" data-scene="merge">▶ Play: repair the cable</button>
+      <p>Alice never saw an error. But she took out $120 when she had only $70, and the bank must now recover $50.</p>
+
+      <h3>Naming what we saw</h3>
+      <p>The story contains three properties:</p>
+      <ul>
+        <li><strong>Consistency (C):</strong> every read returns the latest completed write, whichever server answers it.</li>
+        <li><strong>Availability (A):</strong> every request to a working server gets a real answer, not an error.</li>
+        <li><strong>Partition tolerance (P):</strong> the system keeps its promises even when the network splits servers into groups that cannot communicate. That split is called a <em>partition</em>.</li>
+      </ul>
+      <p>The <strong>CAP theorem</strong> says that a distributed system cannot guarantee all three at once.</p>
+      <p>The reason is the choice n1 faced. During a partition, n1 cannot inform n3. If n1 accepts the write and n3 keeps answering reads, n3 returns an old value and C is lost. If either server refuses to answer, A is lost.</p>
+
+      <h3>Why "pick two of three" is misleading</h3>
+      <p>CAP is often summarized as "pick any two." That suggests we could choose C and A and simply skip P. But cables break whether or not we planned for it, so a system spread over a network has to deal with partitions.</p>
+      <p>The practical question is narrower: <strong>when a partition happens, do we give up C or A?</strong></p>
+      <table>
+        <thead><tr><th></th><th>Refuse (CP)</th><th>Approve (AP)</th></tr></thead>
+        <tbody>
+          <tr><th>Keeps</th><td>Consistency</td><td>Availability</td></tr>
+          <tr><th>Gives up</th><td>Availability</td><td>Consistency</td></tr>
+          <tr><th>Alice sees</th><td>An error</td><td>Her cash</td></tr>
+          <tr><th>Balances during the break</th><td>All equal</td><td>Different</td></tr>
+          <tr><th>After the repair</th><td>Nothing to fix</td><td>Differences must be merged</td></tr>
+        </tbody>
+      </table>
+      <p>When the network is healthy, no such sacrifice is forced, and a system can offer both C and A.</p>
+
+      <h3>Which one should we choose?</h3>
+      <p>Ask one question: <strong>if this data is briefly wrong, what does it cost?</strong></p>
+      <p>Choose CP when a wrong answer costs more than an error. ZooKeeper and etcd are examples. Other systems rely on them to agree on facts such as which server is the current leader, and two servers that both believe they are the leader can overwrite each other's data.</p>
+      <p>Choose AP when an error costs more than a slightly old answer. Typical cases are like counts, news feeds, and shopping carts. Seeing 1,002 likes instead of 1,005 harms nobody, while a rejected "add to cart" can lose a sale. Cassandra is a database often used this way.</p>
+      <p>AP systems usually promise <strong>eventual consistency</strong>: if new writes stop and the servers can communicate again, all copies end up equal. The merge needs care, though. Our bank exchanged <em>withdrawals</em>, so nothing was lost. Had it kept only the newest <em>balance</em>, one withdrawal would have disappeared from the records.</p>
+
+      <h3>Two details the story simplified</h3>
+      <p><strong>CP does not have to stop everything.</strong> Our bank required all three servers to confirm a write. ZooKeeper and etcd require only a majority, so with three servers, the side with two keeps working and only the isolated server stops accepting writes.</p>
+      <p><strong>Real banks are not purely CP.</strong> Many allow small withdrawals while an ATM is offline and settle the difference later. They limit the amount, accept the risk, and keep customers served. The choice between C and A can be made separately for each operation, not once for the whole company.</p>
+
+      <h3>Summary</h3>
+      <ul>
+        <li>Copying data to several servers protects it, but the copies must communicate to stay equal.</li>
+        <li>When the network splits, a server must either refuse a request or risk disagreeing with the others.</li>
+        <li>CP refuses and stays correct. AP answers and repairs the differences later.</li>
+        <li>The right choice depends on whether an error or an old answer does more damage.</li>
+      </ul>
+    </div>
+
+    <div class="sim-col">
+      <div class="sim">
+        <svg id="net" viewBox="0 0 400 260" role="img" aria-label="Three bank servers and the links between them"></svg>
+        <div class="truth"><span>Alice really has: <b id="truth">$100</b></span><span class="muted" id="truth-note">sum of every withdrawal</span></div>
+        <div class="ctrl">
+          <span class="label">Rule</span>
+          <span class="seg" role="group" aria-label="Rule during a partition">
+            <button data-mode="CP" aria-pressed="true">Refuse · CP</button><button data-mode="AP" aria-pressed="false">Approve · AP</button>
+          </span>
+          <span class="label">Cable</span>
+          <span class="row"><button id="cable">Cut n3's cable</button></span>
+          <span class="label">Withdraw</span>
+          <span class="row">
+            <select id="amt" aria-label="Amount"><option>30</option><option selected>50</option><option>70</option><option>100</option></select>
+            <button class="primary" data-atm="n1">at n1</button><button class="primary" data-atm="n2">at n2</button><button class="primary" data-atm="n3">at n3</button>
+          </span>
+        </div>
+        <div class="out" id="log" aria-live="polite"></div>
+        <div class="row"><button id="sim-reset">Reset to $100</button><button id="speed" aria-pressed="false">Slow motion</button></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+/* ---------- Part 1: single-server key-value store ---------- */
+const MEM_CAP = 5;
+const SEED = [['user:1', 'Alice'], ['user:2', 'Bob'], ['city:bos', 'Boston'], ['cart:7', '3 items']];
+let mem = [], disk = [], flashKey = null;   // mem is ordered most recently used first
+
+function kvRender() {
+  const slot = (e, cls) => `<div class="slot ${cls}${e.k === flashKey ? ' flash' : ''}"><span>${esc(e.k)}</span><span class="v">${esc(e.v)}</span></div>`;
+  $('mem').innerHTML = mem.map(e => slot(e, '')).join('') +
+    Array.from({ length: MEM_CAP - mem.length }, () => '<div class="slot empty">empty</div>').join('');
+  $('disk').innerHTML = disk.length ? disk.map(e => slot(e, 'disk')).join('') : '<div class="slot empty">nothing on disk yet</div>';
+  $('mem-count').textContent = `${mem.length}/${MEM_CAP}`;
+  $('disk-count').textContent = `${disk.length} pair${disk.length === 1 ? '' : 's'}`;
+}
+function evict() {
+  const gone = [];
+  while (mem.length > MEM_CAP) { const e = mem.pop(); disk.unshift(e); gone.push(e.k); }
+  return gone.length ? ` · memory full, moved least recently used "${esc(gone.join('", "'))}" to disk` : '';
+}
+function kvOp(op) {
+  const k = $('kv-key').value.trim(), v = $('kv-val').value.trim();
+  if (!k) { $('kv-out').innerHTML = '<span class="bad">Type a key first.</span>'; return; }
+  const inMem = mem.findIndex(e => e.k === k), inDisk = disk.findIndex(e => e.k === k);
+  let msg;
+  if (op === 'put') {
+    if (!v) { $('kv-out').innerHTML = '<span class="bad">put needs a value.</span>'; return; }
+    if (inMem >= 0) mem.splice(inMem, 1);
+    if (inDisk >= 0) disk.splice(inDisk, 1);
+    mem.unshift({ k, v });
+    msg = `put("${esc(k)}", "${esc(v)}") → <span class="ok">stored in memory</span>${evict()}`;
+    $('kv-val').value = '';
+  } else if (op === 'get') {
+    if (inMem >= 0) {
+      const [e] = mem.splice(inMem, 1); mem.unshift(e);
+      msg = `get("${esc(k)}") → "${esc(e.v)}" · <span class="ok">from memory, fast</span>`;
+    } else if (inDisk >= 0) {
+      const [e] = disk.splice(inDisk, 1); mem.unshift(e);
+      msg = `get("${esc(k)}") → "${esc(e.v)}" · <span class="bad">from disk, slow</span>, now back in memory${evict()}`;
+    } else msg = `get("${esc(k)}") → <span class="muted">not found</span>`;
+  } else {
+    if (inMem >= 0) mem.splice(inMem, 1);
+    if (inDisk >= 0) disk.splice(inDisk, 1);
+    msg = inMem >= 0 || inDisk >= 0 ? `delete("${esc(k)}") → <span class="ok">deleted</span>` : `delete("${esc(k)}") → <span class="muted">not found</span>`;
+  }
+  flashKey = op === 'del' ? null : k;
+  $('kv-out').innerHTML = msg;
+  kvRender();
+}
+function kvReset() {
+  mem = SEED.map(([k, v]) => ({ k, v })); disk = []; flashKey = null;
+  $('kv-out').textContent = 'Type a key, then put, get or delete.';
+  kvRender();
+}
+let kvLast = 'put';
+$('kv-form').addEventListener('click', e => { const b = e.target.closest('[data-op]'); if (b) kvLast = b.dataset.op; });
+$('kv-form').onsubmit = e => { e.preventDefault(); kvOp((e.submitter && e.submitter.dataset.op) || kvLast); };
+$('kv-reset').onclick = kvReset;
+kvReset();
+
+/* ---------- Part 2: CAP simulator ---------- */
+// Every withdrawal is an operation. Each server keeps the set of operations it knows about,
+// and its balance is $100 minus those. "True" balance counts every operation anywhere.
+const NODES = { n1: [90, 70], n2: [310, 70], n3: [200, 205] };
+const LINKS = [['n1', 'n2'], ['n1', 'n3'], ['n2', 'n3']];
+const START = 100;
+let ops = [], known = {}, cut = false, mode = 'CP', busy = false, slow = false, flash = {}, dots = [];
+
+const bal = n => START - ops.filter(o => known[n].has(o.id)).reduce((s, o) => s + o.amt, 0);
+const truth = () => START - ops.reduce((s, o) => s + o.amt, 0);
+const reach = (a, b) => !cut || (a !== 'n3' && b !== 'n3');
+const money = v => (v < 0 ? '-$' : '$') + Math.abs(v);
+const stateLine = () => ['n1', 'n2', 'n3'].map(n => `${n} = ${bal(n)}`).join('   ');
+const sleep = ms => new Promise(r => setTimeout(r, slow ? ms * 2.2 : ms));
+
+function netDraw() {
+  let h = '';
+  for (const [a, b] of LINKS) {
+    const [x1, y1] = NODES[a], [x2, y2] = NODES[b], ok = reach(a, b);
+    h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${ok ? 'var(--line)' : 'var(--bad)'}" stroke-width="${ok ? 4 : 3}" ${ok ? '' : 'stroke-dasharray="6 6"'}/>`;
+    if (!ok) { const mx = (x1 + x2) / 2, my = (y1 + y2) / 2; h += `<text x="${mx}" y="${my}" fill="var(--bad)" font-size="20" font-weight="700">✕</text>`; }
+  }
+  for (const d of dots) h += `<circle cx="${d.x}" cy="${d.y}" r="6" fill="${d.color}"/>`;
+  for (const [n, [x, y]] of Object.entries(NODES)) {
+    const b = bal(n), stale = ops.some(o => !known[n].has(o.id));
+    const f = flash[n];
+    const stroke = f === 'ok' ? 'var(--ok)' : f === 'bad' ? 'var(--bad)' : f === 'act' ? 'var(--req)' : 'var(--ink)';
+    h += `<rect x="${x - 56}" y="${y - 34}" width="112" height="68" rx="10" fill="var(--surface)" stroke="${stroke}" stroke-width="${f ? 3 : 1.5}"/>
+      <text x="${x}" y="${y - 14}" font-size="13" font-weight="600" fill="var(--muted)">${n}</text>
+      <text x="${x}" y="${y + 11}" font-size="22" font-weight="600" fill="${b < 0 ? 'var(--bad)' : 'var(--ink)'}">${money(b)}</text>`;
+    if (stale) h += `<text x="${x}" y="${n === 'n3' ? y + 47 : y - 47}" font-size="11" font-weight="600" fill="var(--wait)">out of date</text>`;
+  }
+  $('net').innerHTML = h;
+  const t = truth();
+  $('truth').textContent = money(t);
+  $('truth').className = t < 0 ? 'bad' : '';
+  $('cable').textContent = cut ? 'Repair the cable' : "Cut n3's cable";
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+}
+
+function log(text, cls = '') {
+  const d = document.createElement('div');
+  if (cls) d.className = cls;
+  d.innerHTML = text;
+  $('log').appendChild(d);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+// Animate a dot between two servers. If the link is down, it stops halfway.
+async function send(a, b, color = 'var(--req)') {
+  const [x1, y1] = NODES[a], [x2, y2] = NODES[b], ok = reach(a, b), end = ok ? 1 : 0.5, dur = slow ? 900 : 420;
+  const d = { x: x1, y: y1, color: ok ? color : 'var(--bad)' };
+  dots.push(d);
+  const t0 = performance.now();
+  await new Promise(res => {
+    const step = now => {
+      const t = Math.max(0, Math.min(1, (now - t0) / dur)) * end;
+      d.x = x1 + (x2 - x1) * t; d.y = y1 + (y2 - y1) * t; netDraw();
+      if (t < end) requestAnimationFrame(step); else res();
+    };
+    requestAnimationFrame(step);
+  });
+  dots.splice(dots.indexOf(d), 1); netDraw();
+  return ok;
+}
+async function flashNode(n, kind, ms = 380) { flash[n] = kind; netDraw(); await sleep(ms); delete flash[n]; netDraw(); }
+
+async function withdraw(at, amt) {
+  const others = ['n1', 'n2', 'n3'].filter(n => n !== at);
+  log(`ATM → ${at}: withdraw $${amt}`);
+  await flashNode(at, 'act', 250);
+  const have = bal(at);
+  if (amt > have) {
+    log(`${at} → ATM: <span class="bad">insufficient funds (${at} shows $${have})</span>`);
+    await flashNode(at, 'bad');
+    return log(stateLine(), 'state');
+  }
+  const op = { id: ops.length + 1, amt, from: at };
+  if (mode === 'CP') {
+    const nb = have - amt, allOk = others.every(o => reach(at, o));
+    if (allOk) {
+      for (const o of others) { await send(at, o); log(`${at} → ${o}: set balance = ${nb}   → ${o}: OK`); }
+      ops.push(op); ['n1', 'n2', 'n3'].forEach(n => known[n].add(op.id));
+      log(`${at} → ATM: <span class="ok">success, give cash</span>`);
+      await flashNode(at, 'ok');
+    } else {
+      const ok = [];
+      for (const o of others) {
+        const r = await send(at, o);
+        log(`${at} → ${o}: can you set ${nb}?   → ${r ? `${o}: OK` : '<span class="bad">no reply</span>'}`);
+        if (r) ok.push(o);
+      }
+      for (const o of ok) { await send(at, o, 'var(--muted)'); log(`${at} → ${o}: cancel`); }
+      log(`${at} → ATM: <span class="bad">ERROR, try again later</span>`);
+      await flashNode(at, 'bad');
+    }
+  } else {
+    ops.push(op); known[at].add(op.id);
+    log(`${at} → ATM: <span class="ok">success, give cash</span>`);
+    await flashNode(at, 'ok', 250);
+    for (const o of others) {
+      const r = await send(at, o);
+      if (r) { known[o].add(op.id); log(`${at} → ${o}: "Alice withdrew ${amt}"   → OK`); }
+      else log(`${at} → ${o}: "Alice withdrew ${amt}"   → <span class="bad">no reply, save for later</span>`);
+    }
+  }
+  netDraw();
+  log(stateLine() + (new Set(['n1', 'n2', 'n3'].map(bal)).size > 1 ? '   <span class="bad">(copies disagree)</span>' : ''), 'state');
+}
+
+async function setCable(broken) {
+  cut = broken;
+  if (broken) { log('<span class="bad">The cable to n3 breaks.</span> n1 and n2 can no longer reach n3.'); netDraw(); return; }
+  log('<span class="ok">The cable is repaired.</span>');
+  netDraw();
+  let any = false;
+  for (const op of ops) {
+    const missing = ['n1', 'n2', 'n3'].filter(n => !known[n].has(op.id));
+    if (!missing.length) continue;
+    any = true;
+    const from = op.from;
+    await Promise.all(missing.map(m => send(from, m, 'var(--wait)')));
+    missing.forEach(m => known[m].add(op.id));
+    log(`${from} → ${missing.join(', ')}: "Alice withdrew ${op.amt}"`);
+  }
+  if (!any) log('<span class="muted">All copies already agree. Nothing to fix.</span>');
+  netDraw();
+  log(stateLine(), 'state');
+}
+
+// Run an action with the controls locked.
+async function run(fn) {
+  if (busy) return;
+  busy = true; lock(true);
+  try { await fn(); } finally { busy = false; lock(false); }
+}
+function lock(on) {
+  document.querySelectorAll('.sim button, .sim select, button.play').forEach(b => { if (b.id !== 'speed') b.disabled = on; });
+}
+
+// Put the bank into a known state without logging each step.
+function setup({ withdrawals = [], cable = false, rule = 'CP' }) {
+  ops = []; known = { n1: new Set(), n2: new Set(), n3: new Set() };
+  withdrawals.forEach(([amt, from, nodes], i) => { ops.push({ id: i + 1, amt, from }); nodes.forEach(n => known[n].add(i + 1)); });
+  cut = cable; mode = rule; dots = []; flash = {};
+  netDraw();
+}
+const ALL = ['n1', 'n2', 'n3'];
+const SCENES = {
+  normal:  { title: 'A normal day', setup: {}, play: () => withdraw('n1', 30) },
+  break:   { title: 'The cable breaks', setup: { withdrawals: [[30, 'n1', ALL]] }, play: () => setCable(true) },
+  refuse:  { title: 'Option one: refuse', setup: { withdrawals: [[30, 'n1', ALL]], cable: true, rule: 'CP' }, play: () => withdraw('n1', 50) },
+  retry:   { title: 'Repair, then try again', setup: { withdrawals: [[30, 'n1', ALL]], cable: true, rule: 'CP' },
+             play: async () => { await setCable(false); await sleep(300); await withdraw('n1', 50); } },
+  approve: { title: 'Option two: approve', setup: { withdrawals: [[30, 'n1', ALL]], cable: true, rule: 'AP' }, play: () => withdraw('n1', 50) },
+  n3:      { title: 'Alice visits n3', setup: { withdrawals: [[30, 'n1', ALL], [50, 'n1', ['n1', 'n2']]], cable: true, rule: 'AP' }, play: () => withdraw('n3', 70) },
+  merge:   { title: 'The cable is repaired', setup: { withdrawals: [[30, 'n1', ALL], [50, 'n1', ['n1', 'n2']], [70, 'n3', ['n3']]], cable: true, rule: 'AP' }, play: () => setCable(false) },
+};
+function playScene(name) {
+  const s = SCENES[name];
+  if (matchMedia('(max-width: 900px)').matches) document.querySelector('.sim-col').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  run(async () => {
+    setup(s.setup);
+    log(`— ${s.title} —`, 'scene');
+    log(stateLine() + (cut ? '   (n3 cut off)' : '') + `   rule: ${mode === 'CP' ? 'refuse (CP)' : 'approve (AP)'}`, 'state');
+    await sleep(350);
+    await s.play();
+  });
+}
+
+document.querySelectorAll('button.play').forEach(b => b.onclick = () => playScene(b.dataset.scene));
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+  if (busy || mode === b.dataset.mode) return;
+  mode = b.dataset.mode; netDraw();
+  log(`Rule is now: ${mode === 'CP' ? 'refuse unless all servers confirm (CP)' : 'always answer, update others later (AP)'}`, 'muted');
+});
+$('cable').onclick = () => run(() => setCable(!cut));
+document.querySelectorAll('[data-atm]').forEach(b => b.onclick = () => run(() => withdraw(b.dataset.atm, +$('amt').value)));
+$('sim-reset').onclick = () => { if (busy) return; setup({ rule: mode }); $('log').innerHTML = ''; log('Alice has $100 on all three servers. Withdraw, cut the cable, or press a ▶ in the story.', 'muted'); };
+$('speed').onclick = () => { slow = !slow; $('speed').setAttribute('aria-pressed', slow); $('speed').textContent = slow ? 'Normal speed' : 'Slow motion'; };
+$('sim-reset').onclick();
+
+/* ---------- Editable text (saved per viewer in this browser) ---------- */
+document.querySelectorAll('[data-prose]').forEach(sec => {
+  sec.querySelectorAll('h2, h3, p, li, th, td').forEach((el, i) => { if (!el.closest('[data-edit]')) el.dataset.edit = `${sec.dataset.prose}-${i}`; });
+});
+const STORE = 'key-value-store:text';
+const editables = [...document.querySelectorAll('[data-edit]')];
+const original = Object.fromEntries(editables.map(el => [el.dataset.edit, el.innerHTML]));
+const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
+const save = data => { try { localStorage.setItem(STORE, JSON.stringify(data)); } catch {} };
+let saved = load();
+// An edit is kept only if the original text it replaced is still the same, so page updates never misplace it.
+editables.forEach(el => { const s = saved[el.dataset.edit]; if (s && s.orig === original[el.dataset.edit]) el.innerHTML = s.html; });
+editables.forEach(el => { el.setAttribute('contenteditable', 'true'); el.spellcheck = false; });
+const syncRestore = () => { $('restore').hidden = !Object.keys(saved).length; };
+editables.forEach(el => el.addEventListener('input', () => {
+  const k = el.dataset.edit;
+  if (el.innerHTML === original[k]) delete saved[k]; else saved[k] = { orig: original[k], html: el.innerHTML };
+  save(saved); syncRestore();
+}));
+$('restore').onclick = () => { editables.forEach(el => el.innerHTML = original[el.dataset.edit]); saved = {}; save(saved); syncRestore(); };
+syncRestore();
+</script>
+</body>
+</html>
