@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unexplored Questions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #F2F4F7; --surface: #FFFFFF; --surface-2: #E9EDF2; --ink: #17202B; --muted: #5A6577;
+  --line: #D3DAE3; --req: #2E6CB0; --ok: #2B9653; --tint: rgba(46,108,176,.10);
+  --f-display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E131A; --surface: #151C26; --surface-2: #1C2531; --ink: #E5EAF1; --muted: #93A0B3;
+    --line: #2A3543; --req: #6EA6E6; --ok: #4CC47B; --tint: rgba(110,166,230,.13); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E131A; --surface: #151C26; --surface-2: #1C2531; --ink: #E5EAF1; --muted: #93A0B3;
+  --line: #2A3543; --req: #6EA6E6; --ok: #4CC47B; --tint: rgba(110,166,230,.13); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--f-body);
+  padding: 28px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px)); }
+.wrap { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+h1, h2 { font-family: var(--f-display); margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.05; }
+h2 { font-size: 20px; }
+p { margin: 0; }
+a { color: var(--req); }
+.back { font: 500 13px var(--f-mono); text-decoration: none; }
+.eyebrow { font: 500 12px var(--f-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.lede { color: var(--muted); font-size: 16px; max-width: 66ch; }
+header { display: flex; flex-direction: column; gap: 10px; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.edit-hint { font-size: 13px; color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+[data-edit], .q [contenteditable] { border-radius: 4px; cursor: text; outline-offset: 3px; }
+[data-edit]:hover, .q [contenteditable]:hover { outline: 1px dashed var(--muted); }
+[data-edit]:focus, .q [contenteditable]:focus { outline: 2px solid var(--req); }
+button { font: 500 14px/1 var(--f-body); cursor: pointer; border-radius: 7px; padding: 9px 13px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--req); border-color: var(--req); color: var(--surface); }
+button:focus-visible { outline: 2px solid var(--req); outline-offset: 2px; }
+
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 560px; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 11px var(--f-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+td:nth-child(2) { font-weight: 600; }
+tr.done td { background: var(--tint); }
+td.page { white-space: nowrap; font: 500 13px var(--f-mono); }
+
+.qs { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.q { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-height: 140px; }
+.q-head { display: flex; gap: 8px; align-items: flex-start; }
+.q-title { flex: 1; font: 700 16px/1.3 var(--f-display); min-width: 0; overflow-wrap: anywhere; }
+.q-body { flex: 1; font-size: 14px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; min-height: 3em; }
+.q-title:empty::before { content: 'Question'; color: var(--muted); }
+.q-body:empty::before { content: 'Notes, ideas, links…'; color: var(--muted); }
+.q-del { padding: 3px 8px; font-size: 12px; border-radius: 999px; }
+.q-meta { font: 11px var(--f-mono); color: var(--muted); }
+.empty-state { color: var(--muted); font-size: 14px; }
+.note { font-size: 13px; color: var(--muted); margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="topbar"><a class="back" href="../">← System Visual</a>
+      <span class="row"><span class="edit-hint">Click any text to edit it</span><button id="restore" hidden>Restore original</button></span></div>
+    <span class="eyebrow">Still to explore</span>
+    <h1 data-edit="title">Unexplored Questions</h1>
+    <p class="lede" data-edit="lede">The big problems of distributed systems, the idea that answers each one, and an example worth knowing. A ✓ means there is already a page for it.</p>
+  </header>
+
+  <section class="card">
+    <div class="card-head"><h2 data-edit="map-title">Map of problems</h2></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Problem</th><th>Idea</th><th>Example to know</th><th>Page</th></tr></thead>
+        <tbody data-table>
+          <tr><td>Too much data for one server</td><td>Partitioning</td><td>Consistent hashing ✓</td><td class="page"><a href="../consistent-hash/">Open →</a></td></tr>
+          <tr><td>A server dies and its data is lost</td><td>Replication</td><td>Cassandra</td></tr>
+          <tr><td>Copies disagree</td><td>Consistency models</td><td>CAP, W + R &gt; N ✓</td><td class="page"><a href="../key-value-store/">Open →</a></td></tr>
+          <tr><td>Servers must agree on one answer</td><td>Consensus</td><td>Raft</td></tr>
+          <tr><td>Servers need shared facts, like who is leader</td><td>Coordination</td><td>ZooKeeper, etcd</td></tr>
+          <tr><td>Files too big for one machine</td><td>Distributed storage</td><td>HDFS</td></tr>
+          <tr><td>Computation too big for one machine</td><td>Distributed processing</td><td>MapReduce, then Spark</td></tr>
+          <tr><td>Services must pass work without waiting</td><td>Message queue</td><td>Kafka</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 data-edit="qs-title">My questions</h2>
+      <span class="row"><button class="primary" id="add-q">+ Add question</button><button id="copy-qs">Copy all as text</button></span>
+    </div>
+    <div class="qs" id="qs"></div>
+    <p class="note" id="qs-note">Saved in this browser only. Use “Copy all as text” to keep them elsewhere or send them to be added to the page.</p>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+// Rows whose example already has a page are highlighted.
+document.querySelectorAll('[data-table] tr').forEach(tr => {
+  if (tr.querySelector('.page a')) tr.classList.add('done'); else tr.insertAdjacentHTML('beforeend', '<td class="page"></td>');
+});
+
+/* ---------- Question boxes ---------- */
+const QKEY = 'questions:boxes';
+let qs = store.get(QKEY, []);
+const saveQs = () => store.set(QKEY, qs);
+const when = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+
+function renderQs() {
+  $('qs').innerHTML = qs.length ? qs.map(q => `
+    <article class="q" data-id="${q.id}">
+      <div class="q-head">
+        <div class="q-title" contenteditable="plaintext-only" spellcheck="false" data-field="title">${esc(q.title)}</div>
+        <button class="q-del" aria-label="Delete question" title="Delete">×</button>
+      </div>
+      <div class="q-body" contenteditable="plaintext-only" spellcheck="false" data-field="body">${esc(q.body)}</div>
+      <span class="q-meta">Added ${when(q.created)}</span>
+    </article>`).join('')
+    : '<p class="empty-state">No questions yet. Press “+ Add question” to start one.</p>';
+}
+
+$('add-q').onclick = () => {
+  const q = { id: Date.now().toString(36), title: '', body: '', created: Date.now() };
+  qs.unshift(q); saveQs(); renderQs();
+  document.querySelector(`.q[data-id="${q.id}"] .q-title`).focus();
+};
+$('qs').addEventListener('input', e => {
+  const f = e.target.closest('[data-field]'); if (!f) return;
+  const q = qs.find(x => x.id === f.closest('.q').dataset.id); if (!q) return;
+  q[f.dataset.field] = f.innerText.replace(/\n$/, ''); saveQs();
+});
+$('qs').addEventListener('keydown', e => {
+  // Enter in a title moves to the notes instead of adding a line.
+  if (e.key === 'Enter' && e.target.classList.contains('q-title')) { e.preventDefault(); e.target.closest('.q').querySelector('.q-body').focus(); }
+});
+$('qs').addEventListener('click', e => {
+  const b = e.target.closest('.q-del'); if (!b) return;
+  const id = b.closest('.q').dataset.id, q = qs.find(x => x.id === id);
+  if ((q.title || q.body) && !confirm(`Delete "${q.title || 'this question'}"?`)) return;
+  qs = qs.filter(x => x.id !== id); saveQs(); renderQs();
+});
+$('copy-qs').onclick = async () => {
+  const text = qs.map(q => `• ${q.title || '(untitled)'}${q.body ? '\n  ' + q.body.replace(/\n/g, '\n  ') : ''}`).join('\n\n');
+  try { await navigator.clipboard.writeText(text || '(no questions yet)'); $('copy-qs').textContent = 'Copied'; }
+  catch { $('copy-qs').textContent = 'Copy failed'; }
+  setTimeout(() => $('copy-qs').textContent = 'Copy all as text', 1500);
+};
+renderQs();
+
+/* ---------- Editable page text (saved per viewer in this browser) ---------- */
+document.querySelectorAll('[data-table] td:not(.page), thead th:not(:last-child)').forEach((el, i) => el.dataset.edit = `cell-${i}`);
+const STORE = 'questions:text';
+const editables = [...document.querySelectorAll('[data-edit]')];
+const original = Object.fromEntries(editables.map(el => [el.dataset.edit, el.innerHTML]));
+let saved = store.get(STORE, {});
+editables.forEach(el => { const s = saved[el.dataset.edit]; if (s && s.orig === original[el.dataset.edit]) el.innerHTML = s.html; });
+editables.forEach(el => { el.setAttribute('contenteditable', 'true'); el.spellcheck = false; });
+const syncRestore = () => { $('restore').hidden = !Object.keys(saved).length; };
+editables.forEach(el => el.addEventListener('input', () => {
+  const k = el.dataset.edit;
+  if (el.innerHTML === original[k]) delete saved[k]; else saved[k] = { orig: original[k], html: el.innerHTML };
+  store.set(STORE, saved); syncRestore();
+}));
+$('restore').onclick = () => { editables.forEach(el => el.innerHTML = original[el.dataset.edit]); saved = {}; store.set(STORE, saved); syncRestore(); };
+syncRestore();
+</script>
+</body>
+</html>
